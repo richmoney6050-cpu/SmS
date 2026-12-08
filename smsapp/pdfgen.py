@@ -51,6 +51,10 @@ def _cell(v) -> str:
     return str(v)
 
 
+def _money(v) -> str:
+    return f"{v:,.2f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else _cell(v)
+
+
 def render_pdf(doc, logo_path: str | None = None) -> bytes:
     """One document, or a list of documents each starting on a new page (class report cards)."""
     docs = doc if isinstance(doc, list) else [doc]
@@ -139,7 +143,7 @@ def render_pdf(doc, logo_path: str | None = None) -> bytes:
                 else:
                     data = [[Paragraph(escape(c["label"]), cell_b) for c in cols]]
                     for r in b["rows"]:
-                        data.append([Paragraph(escape(_cell(r.get(c["key"]))), _s("c", fontSize=8.2, leading=10.4, alignment=TA_RIGHT if c.get("align") == "right" else (TA_CENTER if c.get("align") == "center" else TA_LEFT))) for c in cols])
+                        data.append([Paragraph(escape(_money(r.get(c["key"])) if c.get("fmt") == "money" else _cell(r.get(c["key"]))), _s("c", fontSize=8.2, leading=10.4, alignment=TA_RIGHT if c.get("align") == "right" else (TA_CENTER if c.get("align") == "center" else TA_LEFT))) for c in cols])
                     weights = [c.get("w", 1) for c in cols]
                     tw = sum(weights)
                     t = Table(data, colWidths=[width * w / tw for w in weights], repeatRows=1)

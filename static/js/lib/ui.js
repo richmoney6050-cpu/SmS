@@ -49,6 +49,7 @@ const ICONS = {
   moon: '<path d="M20 14.5A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.5z"/>', menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
   chevron: '<path d="M6 9l6 6 6-6"/>', chevronRight: '<path d="M9 6l6 6-6 6"/>', chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
   logout: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>', settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  wallet: '<path d="M3.5 7.5A2.5 2.5 0 016 5h12v3"/><rect x="3.5" y="8" width="17" height="11.5" rx="2.5"/><path d="M16 13.5h4.5v3H16a1.5 1.5 0 010-3z"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', printer: '<path d="M7 9V4h10v5M7 17H4v-6h16v6h-3"/><rect x="7" y="14" width="10" height="6"/>',
   refresh: '<path d="M20 11a8 8 0 00-14.5-4M4 4v4h4M4 13a8 8 0 0014.5 4M20 20v-4h-4"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/>',

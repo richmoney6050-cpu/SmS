@@ -28,6 +28,8 @@ PERMISSIONS = [
     ("settings.manage", "Change system settings and school profile", "Administration"),
     ("audit.view", "View audit logs", "Administration"),
     ("backups.manage", "Create and download backups", "Administration"),
+    ("fees.view", "View fees, payments, receipts and financial reports", "Fees & Dues"),
+    ("fees.manage", "Set fees, assign dues, record and reverse payments, grant waivers", "Fees & Dues"),
 ]
 ALL_CODES = [p[0] for p in PERMISSIONS]
 

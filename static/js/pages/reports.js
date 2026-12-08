@@ -18,7 +18,7 @@ export async function render(ctx, view) {
 }
 
 // ------------------------------------------------------------ shared: document renderer + toolbar
-function renderDoc(doc) {
+export function renderDoc(doc) {
   const sch = doc.school || {};
   const logo = sch.has_logo ? h("img", { src: `/api/auth/school-logo?t=${encodeURIComponent(doc.generated_at)}`, alt: "School logo" }) : null;
   const blocks = doc.blocks.map((b) => {
@@ -30,7 +30,7 @@ function renderDoc(doc) {
       const al = (c) => (c.align === "right" ? "num" : c.align === "center" ? "c" : "");
       return h("div", { class: "rsec" }, title, h("div", { class: "table-wrap" }, h("table", { class: "t" },
         h("thead", null, h("tr", null, b.columns.map((c) => h("th", { class: al(c) }, c.label)))),
-        h("tbody", null, b.rows.length ? b.rows.map((r) => h("tr", null, b.columns.map((c) => h("td", { class: al(c) }, r[c.key] === null || r[c.key] === undefined || r[c.key] === "" ? "-" : String(r[c.key]))))) : h("tr", null, h("td", { colspan: b.columns.length, class: "muted" }, b.empty || "No data.")))),
+        h("tbody", null, b.rows.length ? b.rows.map((r) => h("tr", null, b.columns.map((c) => h("td", { class: al(c) }, r[c.key] === null || r[c.key] === undefined || r[c.key] === "" ? "-" : c.fmt === "money" && typeof r[c.key] === "number" ? r[c.key].toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(r[c.key]))))) : h("tr", null, h("td", { colspan: b.columns.length, class: "muted" }, b.empty || "No data.")))),
       ), b.note ? h("div", { class: "note" }, b.note) : null);
     }
     return null;

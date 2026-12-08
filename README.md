@@ -63,6 +63,20 @@ Custom roles can be created, with any combination of 25 permissions. **Every per
 * **Grading scales are configurable** (Administration > Grading scales), not hard-coded.
 * **Declining performance** is flagged when a class's average falls by at least the configured number of points versus the previous examination.
 
+## Fees & Dues Management
+
+An administrator-only module (menu item **Fees & Dues Management**, API under `/api/fees`). Money is stored as whole pesewas and shown in GH₵.
+
+- **Access:** two permissions, `fees.view` (read) and `fees.manage` (change). Only the Super Administrator has them by default; grant them to a role (for example a bursar) in Settings > Roles. Every route checks the permission on the server, so teachers cannot read or change anything by typing a URL or calling the API. The Command Centre only includes school totals for users who hold `fees.view`.
+- **Set fees:** categories (seven are pre-loaded; add your own), then a fee per category, term and class (or all classes) with its own amount and deadline. Saving charges every active student in that class. Editing a fee changes the template only; students already charged keep their amount.
+- **Dues:** one-off charges with a deadline for a class or chosen students. A new amount applies only to students who have not paid towards it yet.
+- **Record payment:** search a student by name or student ID, see their balance and fee breakdown, enter the amount, method (Cash, MTN Mobile Money, Telecel Cash, AT Money, Bank Transfer), reference (required for non-cash), date and note, confirm, save. The server validates everything, blocks duplicates (same transaction reference, double-click, identical payment seconds apart), asks for confirmation before accepting more than the balance (the excess is kept as student credit) and runs inside one database transaction. Payments are never edited: a mistake is **reversed** (with a reason) and re-entered.
+- **Receipts:** every payment gets a unique receipt number (`REC-2026-000001`) and a receipt built from the stored record. View, print or download it as a PDF at any time from Payments or the student's account. Reversed receipts are clearly marked.
+- **Student accounts:** assigned fees and dues, balances, payment and receipt history, previous-term balances, discounts/waivers/scholarships (with reason and approver) and an audit trail.
+- **Outstanding fees and reports:** filter by class, year, term, search and sort; daily, weekly, monthly, termly, yearly, by-class, by-category, status and payment-method reports; PDF, Excel and CSV exports.
+- **Statuses** (Fully Paid, Partially Paid, Unpaid, Overpaid) are calculated from the records whenever anything changes. A payment is not verified against Mobile Money or the bank: the administrator records it manually.
+- **Database (migration 005, additive only):** `fee_categories`, `fee_structures`, `fee_dues`, `student_charges`, `payments`, `payment_allocations`, `receipts`, `payment_reversals`, `fee_adjustments`, `student_credits`, `fee_audit_logs`, `fee_counters` and the view `v_charges`. Existing tables and data are untouched.
+
 ## Appearance & themes
 
 Every user can open **Appearance & themes** (user menu, or Settings > Appearance for admins) to pick one of 21 colour themes

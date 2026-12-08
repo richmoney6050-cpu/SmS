@@ -1,6 +1,6 @@
 // Dashboard: the Central Command Centre for leaders, a simple task dashboard for teachers.
 import { del, get, post } from "../lib/api.js";
-import { barChart, lineChart } from "../lib/charts.js";
+import { barChart, hbarChart, lineChart } from "../lib/charts.js";
 import { badge, button, card, dataTable, empty, errorToast, fmtDate, fmtNum, fmtPct, h, icon, load, loading, mount, notice, pageHead, rateBar, select, field, input, textarea, confirmDialog, stat, statusBadge, tabs, toast, ago, fmtDateTime } from "../lib/ui.js";
 import { ALERT_LABELS, activityFeed, alertLink, classLink, sevIcon, sevTone, when } from "./common.js";
 
@@ -67,7 +67,7 @@ async function overview(ctx, head, body, refreshers) {
     const feed = card("Recent activity", activityFeed(d.activity, { empty: "No teacher activity yet." }), { flush: true, actions: h("a", { class: "btn sm", href: "#/dashboard/activity" }, "Full feed") });
     const ann = await announcementsCard();
     const note = notice("Website logins and saved records show what teachers have done in this system. They do not confirm that a teacher is physically teaching.", "", "info");
-    mount(body, h("div", { class: "stack" }, stats, h("div", { class: "grid g-main" }, h("div", { class: "stack" }, attChart, trend, perf), h("div", { class: "stack" }, alertList, ann, teacherCard, feed)), note));
+    mount(body, h("div", { class: "stack" }, stats, d.fees ? feesSection(d.fees) : null, h("div", { class: "grid g-main" }, h("div", { class: "stack" }, attChart, trend, perf), h("div", { class: "stack" }, alertList, ann, teacherCard, feed)), note));
   };
   await draw(true);
   const secs = ctx.school.refresh_seconds;
@@ -162,4 +162,19 @@ async function announcementsCard() {
   };
   await draw();
   return card("Announcements", body);
+}
+
+// School-level fee figures for authorised administrators (the server omits this block for everyone else).
+function feesSection(f) {
+  const g = (n) => `GH\u20B5 ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const tone = f.percent === null ? "" : f.percent >= 80 ? "good" : f.percent >= 50 ? "warn" : "bad";
+  const withFees = f.classes.filter((c) => c.expected > 0);
+  return h("div", { class: "stack" },
+    h("div", { class: "grid g-stats" },
+      stat({ label: "Fees expected", value: g(f.expected), sub: f.label || "Current period", ico: "wallet" }),
+      stat({ label: "Fees collected", value: g(f.collected), ico: "check", tone: "good" }),
+      stat({ label: "Outstanding balances", value: g(f.outstanding), ico: "alert", tone: f.outstanding ? "bad" : "good" }),
+      stat({ label: "Payment collection", value: fmtPct(f.percent), sub: "of fees expected", ico: "chart", tone })),
+    card("Class payment performance", withFees.length ? barChart({ title: "Share of fees collected by class", labels: withFees.map((c) => c.class_name), series: [{ name: "Collected %", values: withFees.map((c) => c.percent), color: "var(--s2)" }], max: 100, format: (v) => v + "%" }) : empty("No fees assigned yet", "Class payment performance appears once fees are set.", "wallet"),
+      { actions: h("a", { class: "btn sm", href: "#/fees" }, "Fees & Dues") }));
 }

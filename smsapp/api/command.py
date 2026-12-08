@@ -53,6 +53,19 @@ def _activity_items(where="1=1", args=(), limit=30, before_id=None):
 
 
 # ------------------------------------------------------------------ A. overview
+def _fees_summary(u):
+    """School-level money figures only, and only for users who hold fees.view. Never any student's details."""
+    if "fees.view" not in u["perms"]:
+        return None
+    from .. import fees as F
+
+    sc = F.default_scope()
+    tot = F.scope_totals(sc["year_id"], sc["term_id"])
+    label = scalar("SELECT name FROM academic_terms WHERE id=?", (sc["term_id"],)) if sc["term_id"] else (scalar("SELECT name FROM academic_years WHERE id=?", (sc["year_id"],)) if sc["year_id"] else None)
+    return {"label": label, "expected": F.m(tot["expected"]), "collected": F.m(tot["collected"]), "outstanding": F.m(tot["outstanding"]), "percent": tot["percent"],
+            "classes": [{"class_name": r["class_name"], "percent": r["percent"], "expected": F.m(r["expected"]), "collected": F.m(r["collected"])} for r in F.class_performance(sc["year_id"], sc["term_id"])]}
+
+
 @bp.get("/overview")
 @require("command.view")
 def overview():
@@ -86,6 +99,7 @@ def overview():
     trend = analysis(ids, days[0], days[-1], include_students=False)["series"] if days else []
     school_day = is_school_day(d)
     return jsonify({
+        "fees": _fees_summary(u),
         "date": d.isoformat(), "is_school_day": school_day,
         "stats": {
             "students": registered,
