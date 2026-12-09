@@ -43,6 +43,9 @@ def create_app(overrides: dict | None = None) -> Flask:
 
     with app.app_context():
         tenancy.init_master()
+        from . import persistence
+        persistence.enforce(app.config, app.logger)
+        app.config["SYSTEM_STATE"] = persistence.record_boot(Path(app.config["DATA_DIR"]) / "master.db")
         tenancy.adopt_legacy(app)
         applied = tenancy.migrate_all(app)
     if applied:
@@ -61,6 +64,8 @@ def create_app(overrides: dict | None = None) -> Flask:
         g.started = time.monotonic()
         if not request.path.startswith("/api/"):
             return None
+        if request.path in ("/api/system/restore", "/api/system/full-backup/verify"):
+            request.max_content_length = 1024 * 1024 * 1024  # whole-system backups are larger than normal uploads
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             check_origin()
             check_csrf()

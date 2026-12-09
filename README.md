@@ -178,3 +178,11 @@ deploy/                systemd, nginx and cron examples
 * Email is used only for verification and password reset, and only when SMTP is configured. SMS is not included; alerts and announcements are in-app.
 * No school-fees module, by design.
 * Teacher "verified classroom activity" requires a physical process (e.g. signed timetable checks). The system records website and record activity only.
+
+
+## Data safety and updates
+
+All data lives in `SMS_DATA_DIR`, which must be on a persistent volume (see DEPLOY.md, "Updates must never lose data").
+`python manage.py status|full-backup|verify-backup|restore-full` and Administration > Backups provide verified
+whole-system backups and one-step restore on an empty server. `tests/test_data_safety.py` simulates repeated
+redeploys, a wiped server, corrupted/tampered backups and multi-school restores.

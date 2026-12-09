@@ -94,7 +94,14 @@ def maybe_auto_backup(app) -> None:
             if (datetime.now(timezone.utc) - newest).total_seconds() < 24 * 3600:
                 continue
         due.append(sch)
-    if not due or not _lock.acquire(blocking=False):
+    from . import sysbackup
+
+    full_due = True
+    fl = sysbackup.list_full(sysbackup._full_dir(app.config))
+    if fl:
+        newest_full = datetime.strptime(fl[0]["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        full_due = (datetime.now(timezone.utc) - newest_full).total_seconds() >= 24 * 3600
+    if (not due and not full_due) or not _lock.acquire(blocking=False):
         return
 
     def work():
@@ -105,6 +112,13 @@ def maybe_auto_backup(app) -> None:
                     app.logger.info("Automatic daily backup created for school %s", sch["id"])
                 except Exception:
                     app.logger.exception("Automatic backup failed for school %s", sch["id"])
+            if full_due and schools:
+                try:
+                    p = sysbackup.create_full_backup(app, keep=app.config["BACKUP_KEEP"])
+                    sysbackup.offsite_copy(app, p)
+                    app.logger.info("Automatic full-system backup created: %s", p.name)
+                except Exception:
+                    app.logger.exception("Automatic full-system backup failed")
         finally:
             _lock.release()
 

@@ -7,6 +7,10 @@
     python manage.py purge-demo                remove all demonstration data
     python manage.py backup                    back up every school now
     python manage.py restore FILE [--school ID]  restore one school's backup (stop the app first)
+    python manage.py full-backup [--to DIR]    ONE zip with every school, account, record and upload (verified)
+    python manage.py verify-backup FILE        prove a full backup is restorable, without touching live data
+    python manage.py restore-full FILE [--force] [--yes]   restore a full backup (empty server, or --force to replace)
+    python manage.py status                    data-safety status: where data lives, whether it is on a persistent volume
     python manage.py check                     verify configuration and database integrity
 """
 import argparse
@@ -111,6 +115,54 @@ def cmd_restore(app, a):
     print(f"Restored. (The previous database was saved first as {safety.name}.)")
 
 
+def cmd_full_backup(app, a):
+    from smsapp import sysbackup
+
+    p = sysbackup.create_full_backup(app, dest_dir=a.to, keep=None if a.to else app.config["BACKUP_KEEP"])
+    sysbackup.offsite_copy(app, p)
+    m = sysbackup.verify_full_backup(p)
+    print(f"Full backup written and verified: {p}")
+    for s in m["schools"]:
+        print(f"  school {s['id']} {s['name']}: {s['counts']} uploads={s['upload_files']}")
+
+
+def cmd_verify_backup(app, a):
+    from smsapp import sysbackup
+
+    try:
+        m = sysbackup.verify_full_backup(a.file)
+    except sysbackup.BackupError as e:
+        sys.exit(f"NOT RESTORABLE: {e}")
+    print(f"OK - restorable. Created {m['created_at']}.")
+    for s in m["schools"]:
+        print(f"  school {s['id']} {s['name']}: {s['counts']} uploads={s['upload_files']}")
+
+
+def cmd_restore_full(app, a):
+    from smsapp import sysbackup
+
+    if not a.yes and input("This restores EVERY school from the backup. Type YES to continue: ") != "YES":
+        sys.exit("Cancelled.")
+    try:
+        r = sysbackup.restore_full(app, a.file, force=a.force)
+    except sysbackup.BackupError as e:
+        sys.exit(str(e))
+    print(f"Restored {len(r['schools'])} school(s) from the backup made {r['created_at']}.")
+    if r["safety_backup"]:
+        print(f"The previous data was saved first as {r['safety_backup']} (in the data folder's backups/full).")
+
+
+def cmd_status(app, _a):
+    from smsapp import persistence
+
+    st = persistence.status(app.config)
+    print("data folder:", st["data_dir"], "| separate volume:", st["on_separate_volume"], "| risk:", st["risk"])
+    for p in st["problems"]:
+        print("  !", p)
+    print("boot count:", app.config.get("SYSTEM_STATE", {}).get("boot_count"), "| first started:", app.config.get("SYSTEM_STATE", {}).get("created_at"))
+    sys.exit(0 if st["risk"] != "danger" else 2)
+
+
 def cmd_check(app, _a):
     import sqlite3
 
@@ -142,12 +194,21 @@ def main():
     r.add_argument("file")
     r.add_argument("--school", type=int)
     r.add_argument("--yes", action="store_true")
+    fb = sub.add_parser("full-backup")
+    fb.add_argument("--to")
+    vb = sub.add_parser("verify-backup")
+    vb.add_argument("file")
+    rf = sub.add_parser("restore-full")
+    rf.add_argument("file")
+    rf.add_argument("--force", action="store_true")
+    rf.add_argument("--yes", action="store_true")
+    sub.add_parser("status")
     sub.add_parser("check")
     a = p.parse_args()
     app = create_app()
     with app.app_context():
         {"init": cmd_init, "create-admin": cmd_create_admin, "seed-demo": cmd_seed_demo, "purge-demo": cmd_purge_demo,
-         "backup": cmd_backup, "restore": cmd_restore, "check": cmd_check}[a.cmd](app, a)
+         "backup": cmd_backup, "full-backup": cmd_full_backup, "verify-backup": cmd_verify_backup, "restore-full": cmd_restore_full, "status": cmd_status, "restore": cmd_restore, "check": cmd_check}[a.cmd](app, a)
 
 
 if __name__ == "__main__":

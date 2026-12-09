@@ -1,6 +1,7 @@
 // Application shell: authentication, navigation, theme, and page routing.
-import { ApiError, events, get, post, put, setCsrf } from "./lib/api.js";
+import { ApiError, events, get, post, put, setCsrf, upload } from "./lib/api.js";
 import { button, clear, confirmDialog, errorToast, field, h, icon, initials, input, applyErrors, named, modal, mount, setTimezone, toast, loading, notice } from "./lib/ui.js";
+import { startTour } from "./lib/tour.js";
 import { applyPrefs, getPrefs, isDark, saveLocal } from "./lib/themes.js";
 
 const root = document.getElementById("app");
@@ -50,7 +51,7 @@ function dashboardLabel() { return can("command.view") ? "Command Centre" : "My 
 async function boot() {
   try {
     const me = await get("/api/auth/me");
-    setCsrf(me.csrf); state.school = me.school; setTimezone(me.school.timezone);
+    setCsrf(me.csrf); state.school = me.school; state.needsSetup = !!me.needs_setup; setTimezone(me.school.timezone);
     if (me.user) { state.user = me.user; await afterSignIn(); } else showAuth();
   } catch (e) {
     mount(root, h("div", { class: "empty", style: { marginTop: "20vh" } }, h("h3", null, "Cannot reach the server"), h("p", null, e.message), button("Try again", { kind: "primary", onClick: () => location.reload() })));
@@ -61,10 +62,19 @@ async function afterSignIn() {
   applySavedAppearance();
   state.meta = await get("/api/meta");
   setCsrf((await get("/api/auth/me")).csrf);
-  document.title = `${state.school.name} | School Management`;
+  document.title = `${state.school.name} | SMS`;
   if (state.user.must_change_password) return forcePasswordChange();
   render();
   updateBell();
+  if (!state.user.onboarding_done) setTimeout(runTour, 700);
+}
+
+function runTour() {
+  if (!state.user) return;
+  startTour(state.user, async () => {
+    state.user.onboarding_done = true;
+    try { await post("/api/auth/onboarding", { done: true }); } catch { /* shown again next time at worst */ }
+  });
 }
 
 events.addEventListener("auth", () => { if (state.user) { state.user = null; toast("Your session has ended. Please sign in again.", "warn"); get("/api/auth/me").then((me) => { setCsrf(me.csrf); showAuth(); }); } });
@@ -83,11 +93,12 @@ function showWelcomePage() {
   mount(root, h("div", { class: "welcome" }, themeBtn(),
     h("div", { class: "welcome-card" },
       h("div", { class: "welcome-logo" }, logoNode("logo-lg")),
-      h("h1", null, "Welcome to School Management System"),
+      h("h1", null, "SMS — SCHOOL MANAGEMENT SYSTEM"),
       h("p", null, "A smarter and simpler way to manage students, attendance, examinations and school reports."),
       h("div", { class: "welcome-actions" },
         h("a", { class: "btn primary lg", href: "#/login" }, icon("login"), "Sign In"),
         h("a", { class: "btn lg", href: "#/register" }, icon("plus"), "Create Account")),
+      state.needsSetup ? h("p", { class: "small" }, "Moved or updated your server? ", h("a", { href: "#/restore" }, "Restore all schools from a backup file")) : null,
       h("ul", { class: "welcome-points" }, ["Students and classes", "Weekly attendance registers", "Examinations and positions", "Report cards and school-wide monitoring"].map((t) => h("li", null, icon("check"), t))))));
 }
 
@@ -126,14 +137,14 @@ function copyButton(text, label = "Copy") {
   return h("button", { class: "btn sm", type: "button", onclick: async (e) => { try { await navigator.clipboard.writeText(text); e.currentTarget.textContent = "Copied"; } catch { toast("Copy is not available here. Select the text and copy it.", "warn"); } } }, icon("copy"), label);
 }
 
-function authRoute() { const name = location.hash.replace(/^#\/?/, "").split("?")[0]; return ["register", "forgot", "reset", "verify", "login"].includes(name) ? name : "welcome"; }
+function authRoute() { const name = location.hash.replace(/^#\/?/, "").split("?")[0]; return ["register", "forgot", "reset", "verify", "login", "restore"].includes(name) ? name : "welcome"; }
 function hashToken() { const i = location.hash.indexOf("?"); return new URLSearchParams(i < 0 ? "" : location.hash.slice(i + 1)).get("token") || ""; }
 
 function showAuth() {
   state.user = null; state.cleanup?.(); state.cleanup = null;
   const r = authRoute();
-  document.title = "School Management System";
-  ({ welcome: showWelcomePage, login: showLogin, register: showRegister, forgot: showForgot, reset: showReset, verify: showVerify }[r])();
+  document.title = "SMS — School Management System";
+  ({ welcome: showWelcomePage, login: showLogin, register: showRegister, forgot: showForgot, reset: showReset, verify: showVerify, restore: showRestore }[r])();
 }
 window.addEventListener("hashchange", () => { if (!state.user) showAuth(); });
 
@@ -155,6 +166,24 @@ function showLogin() {
   h("div", { class: "linkrow" }, h("a", { href: "#/forgot" }, "Forgot password?"), h("a", { href: "#/register" }, "Register your school")));
   authLayout("Sign in", "Use the username created for you when you registered (for example johnmensah01).", form);
   user.querySelector("input").focus();
+}
+
+function showRestore() {
+  const file = input({ type: "file", accept: ".zip,application/zip" });
+  const go = h("button", { class: "btn primary", type: "submit", style: { width: "100%" } }, "Restore from backup");
+  const form = h("form", { class: "stack", onsubmit: async (e) => {
+    e.preventDefault();
+    if (!file.files[0]) return toast("Choose a full backup file (sms-full-....zip).", "warn");
+    go.setAttribute("aria-busy", "true"); go.disabled = true;
+    try {
+      const fd = new FormData(); fd.append("file", file.files[0]);
+      const j = await upload("/api/system/restore", fd);
+      toast(`Restored ${j.schools.length} school(s). Please sign in with your existing username and password.`, "success", 8000);
+      state.needsSetup = false; location.hash = "#/login"; showAuth();
+    } catch (err) { errorToast(err); go.removeAttribute("aria-busy"); go.disabled = false; }
+  } }, notice("This only works on an empty server. Every school, account, student, attendance record, result and uploaded file in the backup comes back, and everyone signs in with the same username and password as before.", "", "database"),
+  field("Full backup file", file), go, h("div", { class: "linkrow" }, h("a", { href: "#/welcome" }, "Back")));
+  authLayout("Restore from a backup", "Use a file made by Administration > Backups > Full system backup.", form);
 }
 
 function showRegister() {
@@ -314,6 +343,7 @@ function userMenu() {
         can("backups.manage") ? link("Backups", "database", "#/admin/backups") : null,
         h("hr")] : null,
       link("Appearance & themes", "palette", "#/appearance"),
+      act("Help: restart the tour", "info", runTour),
       act(currentTheme() === "dark" ? "Switch to light mode" : "Switch to dark mode", currentTheme() === "dark" ? "sun" : "moon", toggleTheme),
       act("Change password", "key", changePasswordDialog),
       act("Sign out", "logout", signOut));
@@ -379,6 +409,20 @@ function shell() {
   return document.getElementById("view");
 }
 
+/** Super administrators are warned, on every page, when the server keeps its data somewhere a redeploy can erase. */
+let _persist;
+async function persistenceBanner() {
+  if (!can("backups.manage")) return;
+  try { _persist ??= await get("/api/system/status"); } catch { return; }
+  const old = document.getElementById("persist-banner"); old?.remove();
+  if (_persist.risk === "ok" && (!_persist.owner || _persist.last_full_backup)) return;
+  const bad = _persist.risk !== "ok";
+  const msg = bad ? "Data safety warning: " + _persist.problems.join(" ") + " Download a full backup now and fix the hosting setup (see DEPLOY.md)."
+    : "No full-system backup has been made yet. Create one now in Administration > Backups.";
+  const bar = h("div", { id: "persist-banner", class: "notice " + (_persist.risk === "danger" ? "bad" : "warn"), role: "alert", style: { margin: "0 0 12px" } }, h("span", null, msg), " ", h("a", { href: "#/admin/backups" }, "Open Backups"));
+  document.getElementById("view")?.before(bar);
+}
+
 let renderToken = 0;
 async function render() {
   if (!state.user || state.user.must_change_password) return;
@@ -390,6 +434,7 @@ async function render() {
   if (!route.perm()) { mount(view, h("div", { class: "empty" }, h("div", { class: "ico" }, icon("shield")), h("h3", null, "You do not have access to this page"), h("p", null, "Ask an administrator if you need it."), h("a", { class: "btn primary", href: "#/dashboard" }, "Go to dashboard"))); return; }
   const token = ++renderToken;
   mount(view, loading());
+  persistenceBanner();
   try {
     const mod = await route.load();
     if (token !== renderToken) return;

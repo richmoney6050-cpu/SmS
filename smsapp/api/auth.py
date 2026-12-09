@@ -382,6 +382,17 @@ def save_preferences():
     return jsonify({"ok": True, "ui_prefs": clean})
 
 
+@bp.post("/onboarding")
+@require()
+def onboarding():
+    """Remember (permanently, in the database) that this user finished or skipped the welcome tour; or reset it."""
+    u = current_user()
+    done = bool(body().get("done", True))
+    with tx():
+        execute("UPDATE users SET onboarding_done_at=? WHERE id=?", (utcnow_iso() if done else None, u["id"]))
+    return jsonify({"ok": True, "onboarding_done": done})
+
+
 @bp.post("/change-password")
 @require()
 def change_password():

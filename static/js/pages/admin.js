@@ -356,13 +356,35 @@ async function backupsTab(ctx, root) {
   async function draw() {
     await load(box, async () => {
       const r = await get("/api/backups");
-      return h("div", { class: "stack" }, notice(`${r.auto ? "A backup is made automatically once a day." : "Automatic daily backups are off."} The newest ${r.keep} backups are kept. Store copies off this server too. To restore a backup, stop the app and run: python manage.py restore <file>.`, "", "database"),
+      let sys = null; try { sys = await get("/api/system/status"); } catch { /* not allowed */ }
+      return h("div", { class: "stack" }, sys ? systemCard(sys, draw) : null, notice(`${r.auto ? "A backup is made automatically once a day." : "Automatic daily backups are off."} The newest ${r.keep} backups are kept. Store copies off this server too. To restore a backup, stop the app and run: python manage.py restore <file>.`, "", "database"),
         card("Database backups", dataTable({ rows: r.backups, columns: [{ key: "name", label: "File", render: (b) => h("code", null, b.name) }, { key: "created_at", label: "Created", render: (b) => fmtDateTime(b.created_at) }, { key: "size", label: "Size", align: "right", render: (b) => size(b.size) },
           { key: "act", label: "", sortable: false, render: (b) => button("Download", { sm: true, ico: "download", onClick: async () => { try { await download(`/api/backups/${b.name}/download`, {}, b.name); } catch (e) { errorToast(e); } } }) }], empty: empty("No backups yet", "Create the first backup now.", "database") }),
           { flush: true, actions: button("Back up now", { kind: "primary", sm: true, ico: "database", onClick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await post("/api/backups", {}); toast("Backup created.", "success"); draw(); } catch (err) { errorToast(err); b.disabled = false; } } }) }));
     });
   }
   await draw();
+}
+
+function systemCard(st, redraw) {
+  const bad = st.risk !== "ok";
+  const dlBtn = (b) => button("Download", { sm: true, ico: "download", onClick: async () => { try { await download(`/api/system/full-backup/${b.name}`, {}, b.name); } catch (e) { errorToast(e); } } });
+  const verifyIn = h("input", { type: "file", accept: ".zip", hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const fd = new FormData(); fd.append("file", f); const r = await upload("/api/system/full-backup/verify", fd); toast(`Backup is restorable: ${r.schools.length} school(s), made ${fmtDateTime(r.created_at)}.`, "success", 7000); }
+    catch (err) { errorToast(err); } e.target.value = "";
+  } });
+  const parts = [
+    bad ? notice(st.problems.join(" ") + " Until this is fixed, keep a recent full backup downloaded on your own computer.", "bad", "alert") : notice("Your data folder is on a persistent location. Still keep copies off this server.", "good", "check"),
+    st.boot_count ? h("p", { class: "small muted" }, `This server has started ${st.boot_count} time(s) since ${fmtDateTime(st.first_started)}. If that date is recent, the data folder was recreated at some point.`) : null,
+  ];
+  if (!st.owner) return card("Data safety", h("div", { class: "stack" }, ...parts));
+  const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(Math.round(n / 1024), 1)} KB`);
+  return card("Full system backup (all schools)", h("div", { class: "stack" }, ...parts,
+    h("p", { class: "small muted" }, `Data folder: ${st.data_dir}. One zip holds every school, account, student, attendance mark, result, fee record and uploaded file, and is checked after it is written. ${st.offsite_configured ? "A copy is also saved to the off-site folder." : "Set SMS_OFFSITE_BACKUP_DIR to also copy it to a second disk."} To restore on a new or empty server, open the welcome page and choose \"Restore all schools from a backup file\".`),
+    dataTable({ rows: st.full_backups, columns: [{ key: "name", label: "File", render: (b) => h("code", null, b.name) }, { key: "created_at", label: "Created", render: (b) => fmtDateTime(b.created_at) }, { key: "size", label: "Size", align: "right", render: (b) => size(b.size) }, { key: "act", label: "", sortable: false, render: dlBtn }], empty: empty("No full backups yet", "Create one now and download it.", "database") }),
+    h("div", { class: "row" }, button("Create full backup", { kind: "primary", ico: "database", onClick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await post("/api/system/full-backup", {}); toast("Full backup created and verified.", "success"); redraw(); } catch (err) { errorToast(err); b.disabled = false; } } }),
+      button("Check a backup file", { ico: "check", onClick: () => verifyIn.click() }), verifyIn)));
 }
 
 function structureCard(components, done) {

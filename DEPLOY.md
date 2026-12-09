@@ -22,3 +22,46 @@ Environment variables (Settings > Environment Variables):
 Upload the **contents** of the project so that `run.py`, `requirements.txt` and the `smsapp` folder are at the top level of the repository.
 
 Open the site: the first screen creates the Super Administrator. Without a persistent volume, records are lost whenever the container restarts.
+
+---
+
+## Updates must never lose data (read this before every deploy)
+
+**Why data disappears after a redeploy.** SMS keeps all customer data (accounts, students, attendance, results,
+fees, uploads) in `SMS_DATA_DIR`. Platforms such as Joytree build a *brand-new container* for every deploy. If
+`SMS_DATA_DIR` is inside the app folder (the default `./data`) or on the container's own disk, the new container
+starts empty, the site shows the first-run screen, and every school looks "deleted". The code is not at fault; the
+folder was simply never kept. **Code and data must live in different places.**
+
+### One-time fix
+1. In your hosting panel attach a **persistent volume / disk** and mount it at `/data`.
+2. Set `SMS_DATA_DIR=/data` and `SMS_ENV=production`.
+3. Optional hard stop: set `SMS_REQUIRE_PERSISTENT=1`. The app then *refuses to start* on a disk that is not
+   persistent, instead of quietly starting empty.
+4. Optional second copy: set `SMS_OFFSITE_BACKUP_DIR` to another disk/share; every daily full backup is copied there.
+5. If your host cannot give you a persistent volume, do not rely on the server's disk. Download a **full system
+   backup** before each deploy and restore it afterwards (below). Moving to a host with a volume is the real fix.
+
+After deploying, sign in as the Super Administrator: **Administration > Backups** shows "Data folder is on a
+persistent location" when it is right, and a red warning on every page when it is not. `python manage.py status` says the same.
+
+### Safe update procedure
+1. `bash scripts/predeploy_check.sh` (or Administration > Backups > *Create full backup* and download it).
+   This writes one zip with every school, then re-reads it and checks checksums and database integrity.
+2. Deploy the new code. Never delete `/data`, never run `rm`, and never reset or re-create the database.
+3. On start the app only *adds* what is missing: migrations are additive and numbered (`smsapp/migrations`), each
+   applied once and recorded; nothing is dropped, truncated or re-seeded. Demo data is never added automatically.
+4. Sign in and confirm students, attendance and results are there.
+
+### If a school's data is ever missing
+Open the site's welcome page and choose **Restore all schools from a backup file**, then upload the latest
+`sms-full-*.zip`. This works only on an empty server, brings back every school, user, record and upload, and everyone
+signs in with the same username and password. Command line equivalent:
+`python manage.py restore-full sms-full-YYYYMMDD-HHMMSS.zip` (add `--force` to replace existing data; the current
+data is saved first).
+
+### Backups
+- Automatic: a verified full-system zip daily (newest `SMS_BACKUP_KEEP`, default 14), plus per-school database copies.
+- Manual: Administration > Backups (school admins: their own school database; platform owner: the full system zip).
+- `python manage.py verify-backup FILE` proves a file is restorable without touching live data.
+- Practise a restore on a spare server now and then; a backup you have never restored is a guess.

@@ -404,3 +404,14 @@ button.class-card:hover { border-color: var(--accent); box-shadow: 0 0 0 2px col
 .marks-input.invalid, input.invalid { border-color: var(--crit, #dc2626); }
 tr.clickable { cursor: pointer; } tr.clickable:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 
+
+/* ---- first-time guided tour ---- */
+#tour-root { position: fixed; inset: 0; z-index: 400; }
+.tour-block { position: absolute; inset: 0; }
+.tour-spot { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(8, 15, 30, .62); outline: 3px solid var(--primary, #4f46e5); pointer-events: none; transition: all .25s ease; display: none; }
+.tour-tip { position: fixed; background: var(--surface); color: var(--text, inherit); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow-lg); transition: top .25s, left .25s; }
+.tour-tip h3 { margin: 4px 0 6px; } .tour-tip p { margin: 0 0 14px; line-height: 1.5; }
+.tour-tip[data-arrow="left"]::before, .tour-tip[data-arrow="up"]::before { content: ""; position: absolute; width: 14px; height: 14px; background: var(--surface); transform: rotate(45deg); }
+.tour-tip[data-arrow="left"]::before { left: -7px; top: 24px; } .tour-tip[data-arrow="up"]::before { top: -7px; left: 28px; }
+.tour-actions { display: flex; gap: 8px; align-items: center; }
+body:has(#tour-root) { overflow: hidden; }

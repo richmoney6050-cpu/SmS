@@ -170,6 +170,7 @@ def public_user(u: dict) -> dict:
     from . import prefs
 
     return {
+        "onboarding_done": bool(scalar("SELECT onboarding_done_at FROM users WHERE id=?", (u["id"],))),
         "ui_prefs": prefs.load(scalar("SELECT ui_prefs FROM users WHERE id=?", (u["id"],))),
         "id": u["id"],
         "username": u["username"],

@@ -37,6 +37,8 @@ def build_config(overrides: dict | None = None) -> dict:
         "SESSION_IDLE_MINUTES": int(os.environ.get("SMS_SESSION_IDLE_MINUTES", "60")),
         "SESSION_MAX_HOURS": int(os.environ.get("SMS_SESSION_MAX_HOURS", "12")),
         "AUTO_BACKUP": _flag("SMS_AUTO_BACKUP", "1"),
+        "OFFSITE_BACKUP_DIR": os.environ.get("SMS_OFFSITE_BACKUP_DIR", ""),
+        "REQUIRE_PERSISTENT": _flag("SMS_REQUIRE_PERSISTENT", "0"),
         "BACKUP_KEEP": int(os.environ.get("SMS_BACKUP_KEEP", "14")),
         "TRUST_PROXY": _flag("SMS_TRUST_PROXY", "0"),
         "MAX_UPLOAD_MB": int(os.environ.get("SMS_MAX_UPLOAD_MB", "5")),
