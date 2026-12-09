@@ -40,6 +40,7 @@ const ROUTES = {
   exams: { label: "Examination", icon: "exam", load: () => import("./pages/exams.js"), perm: () => can("exams.view") },
   reports: { label: "Reports", icon: "chart", load: () => import("./pages/reports.js"), perm: () => canAny("reports.student", "reports.class", "reports.school") },
   fees: { label: "Fees & Dues Management", icon: "wallet", load: () => import("./pages/fees.js"), perm: () => can("fees.view") },
+  help: { label: "Help & Support", icon: "info", load: () => import("./pages/help.js"), perm: () => true, hidden: true },
   appearance: { label: "Appearance & Themes", icon: "palette", load: () => import("./pages/appearance.js"), perm: () => true, hidden: true },
   admin: { label: "Administration", icon: "settings", load: () => import("./pages/admin.js"), perm: () => canAny("users.manage", "roles.manage", "assignments.manage", "setup.manage", "grading.manage", "settings.manage", "audit.view", "backups.manage"), hidden: true },
 };
@@ -69,6 +70,7 @@ async function afterSignIn() {
   if (!state.user.onboarding_done) setTimeout(runTour, 700);
 }
 
+document.addEventListener("sms:tour", () => runTour());
 function runTour() {
   if (!state.user) return;
   startTour(state.user, async () => {
@@ -343,7 +345,8 @@ function userMenu() {
         can("backups.manage") ? link("Backups", "database", "#/admin/backups") : null,
         h("hr")] : null,
       link("Appearance & themes", "palette", "#/appearance"),
-      act("Help: restart the tour", "info", runTour),
+      link("Help & Support", "info", "#/help"),
+      act("Restart the tour", "info", runTour),
       act(currentTheme() === "dark" ? "Switch to light mode" : "Switch to dark mode", currentTheme() === "dark" ? "sun" : "moon", toggleTheme),
       act("Change password", "key", changePasswordDialog),
       act("Sign out", "logout", signOut));
