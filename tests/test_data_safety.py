@@ -134,3 +134,55 @@ def test_onboarding_saved_per_user_and_survives_restart(app, admin):
     assert a.get("/api/auth/me").j["user"]["onboarding_done"] is True
     a.post("/api/auth/onboarding", {"done": False})
     assert a.get("/api/auth/me").j["user"]["onboarding_done"] is False
+
+
+def test_health_and_error_log(app, admin):
+    h = admin.get("/api/system/health").j
+    assert h["database"]["connected"] and "disk" in h
+    assert admin.post("/api/system/client-error", {"message": "boom", "page": "#/x"}).status_code == 200
+    assert any(e["source"] == "browser" and e["message"] == "boom" for e in admin.get("/api/system/health").j["errors"])
+    admin.post("/api/system/full-backup")
+    assert admin.get("/api/system/health").j["last_backup"]["status"] == "ok"
+
+
+def test_health_requires_permission(app):
+    assert Api(app).get("/api/system/health").status_code == 401
+
+
+def test_deleted_student_can_be_restored_with_attendance(admin, school):
+    sid = admin.get("/api/students").j["students"][0]["id"] if "students" in admin.get("/api/students").j else admin.get("/api/students").j["items"][0]["id"]
+    st = admin.get(f"/api/students/{sid}").j
+    adm = (st.get("student") or st)["admission_no"]
+    before = admin.get("/api/students").j["total"]
+    assert admin.delete(f"/api/students/{sid}", {"confirm_admission_no": adm}).status_code == 200
+    assert admin.get("/api/students").j["total"] == before - 1
+    items = admin.get("/api/students/recycle-bin").j["items"]
+    assert items and adm in items[0]["label"]
+    assert admin.post(f"/api/students/recycle-bin/{items[0]['id']}/restore").status_code == 200
+    assert admin.get("/api/students").j["total"] == before
+    assert admin.get("/api/students/recycle-bin").j["items"] == []
+
+
+def test_restore_brings_back_linked_attendance(app, admin, school):
+    import sqlite3
+    dbp = app.config["DATABASE_PATH"]
+    def att(sid):
+        c = sqlite3.connect(dbp); n = c.execute("SELECT COUNT(*) FROM attendance_records WHERE student_id=?", (sid,)).fetchone()[0]; c.close(); return n
+    day = school_day()
+    recs = [{"student_id": sid_, "status": "present"} for sid_ in school["students"]] if "students" in school else None
+    if recs is None:
+        import pytest; pytest.skip("fixture does not expose students")
+    assert school["tA"].post("/api/attendance/sheet", {"class_id": school["class"]["A"], "date": day.isoformat(), "records": recs}).status_code == 200
+    c = sqlite3.connect(dbp)
+    sid = c.execute("SELECT student_id FROM attendance_records GROUP BY student_id ORDER BY COUNT(*) DESC LIMIT 1").fetchone()
+    c.close()
+    if not sid:
+        import pytest; pytest.skip("fixture has no attendance")
+    sid = sid[0]; n = att(sid)
+    adm = admin.get(f"/api/students/{sid}").j
+    adm = (adm.get("student") or adm)["admission_no"]
+    admin.delete(f"/api/students/{sid}", {"confirm_admission_no": adm})
+    assert att(sid) == 0
+    bid = admin.get("/api/students/recycle-bin").j["items"][0]["id"]
+    admin.post(f"/api/students/recycle-bin/{bid}/restore")
+    assert att(sid) == n

@@ -65,3 +65,10 @@ data is saved first).
 - Manual: Administration > Backups (school admins: their own school database; platform owner: the full system zip).
 - `python manage.py verify-backup FILE` proves a file is restorable without touching live data.
 - Practise a restore on a spare server now and then; a backup you have never restored is a guess.
+
+### If a page seems stuck on "Loading..."
+The app now cuts every request off after 30 seconds, retries a failed read once, shows a "Try again" message, and
+shows a Reload screen if it has not started within 15 seconds. Administrators can open Administration > System health
+to see database status, disk space, the last backup result and recent technical errors (browser errors are reported there too).
+A stale browser copy is the most common cause after an update: clear the site's data or hard-refresh.
+Deleted students go to Manage Students > Recycle bin and can be restored with their attendance and marks.

@@ -116,9 +116,11 @@ def maybe_auto_backup(app) -> None:
                 try:
                     p = sysbackup.create_full_backup(app, keep=app.config["BACKUP_KEEP"])
                     sysbackup.offsite_copy(app, p)
+                    sysbackup.note_result(app, True, p.name)
                     app.logger.info("Automatic full-system backup created: %s", p.name)
                 except Exception:
                     app.logger.exception("Automatic full-system backup failed")
+                    sysbackup.note_result(app, False, "automatic backup failed")
         finally:
             _lock.release()
 

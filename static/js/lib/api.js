@@ -28,12 +28,25 @@ export async function request(method, url, { body, params, form, signal } = {}) 
   if (form) payload = form;
   else if (body !== undefined) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
   if (method !== "GET") headers["X-CSRF-Token"] = csrf;
+  // Never wait forever: every request is cut off after a timeout (longer for uploads and downloads), and a failed
+  // read (GET) is retried once because a brief network or server hiccup is usually gone a moment later.
+  const limit = form || url.includes("/export") || url.includes("/download") || url.includes("/full-backup") ? 300000 : 30000;
   let res;
-  try {
-    res = await fetch(url + qs(params), { method, headers, body: payload, credentials: "same-origin", signal });
-  } catch (e) {
-    if (e.name === "AbortError") throw e;
-    throw new ApiError(0, "Cannot reach the server. Check your internet connection and try again.", "network");
+  for (let attempt = 0; ; attempt++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort("timeout"), limit);
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener("abort", onAbort);
+    try {
+      res = await fetch(url + qs(params), { method, headers, body: payload, credentials: "same-origin", signal: ctl.signal });
+      if (method === "GET" && res.status >= 502 && res.status <= 504 && attempt === 0) { await new Promise((r) => setTimeout(r, 800)); continue; }
+      break;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      const timedOut = ctl.signal.reason === "timeout";
+      if (method === "GET" && attempt === 0) { await new Promise((r) => setTimeout(r, 800)); continue; }
+      throw new ApiError(0, timedOut ? "The server took too long to respond. Please try again in a moment." : "Cannot reach the server. Check your internet connection and try again.", timedOut ? "timeout" : "network");
+    } finally { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); }
   }
   const type = res.headers.get("content-type") || "";
   if (type.includes("application/json")) {

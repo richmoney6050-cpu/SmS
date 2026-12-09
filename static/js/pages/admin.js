@@ -12,6 +12,7 @@ const TABS = [
   { id: "settings", label: "Settings and branding", icon: "settings", perm: ["settings.manage"], fn: () => settingsTab },
   { id: "audit", label: "Audit log", icon: "shield", perm: ["audit.view"], fn: () => auditTab },
   { id: "backups", label: "Backups", icon: "database", perm: ["backups.manage"], fn: () => backupsTab },
+  { id: "health", label: "System health", icon: "shield", perm: ["backups.manage"], fn: () => healthTab },
   { id: "appearance", label: "Appearance & themes", icon: "palette", perm: null, fn: () => async (ctx, root) => (await import("./appearance.js")).draw(ctx, root) },
 ];
 
@@ -364,6 +365,34 @@ async function backupsTab(ctx, root) {
     });
   }
   await draw();
+}
+
+async function healthTab(ctx, root) {
+  const box = h("div");
+  mount(root, box);
+  const size = (n) => (n > 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(Math.round(n / 1024), 1)} KB`);
+  const row = (label, value, tone) => h("div", { class: "row", style: { justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)" } }, h("span", { class: "muted" }, label), tone ? badge(value, tone) : h("b", null, value));
+  await load(box, async () => {
+    const t0 = performance.now();
+    const r = await get("/api/system/health");
+    const api = Math.round(performance.now() - t0);
+    const lb = r.last_backup || {};
+    return h("div", { class: "stack" },
+      card("Status", h("div", null,
+        row("Application server", "Running", "good"),
+        row("API connection", `Connected (${api} ms)`, "good"),
+        row("Database", r.database.connected ? `Connected (${r.database.response_ms} ms)` : "Not connected", r.database.connected ? "good" : "bad"),
+        row("Database size (this school)", size(r.database.size_bytes)),
+        r.disk ? row("Disk space free", `${size(r.disk.free_bytes)} of ${size(r.disk.total_bytes)}`, r.disk.free_bytes < 500 * 1048576 ? "bad" : "good") : null,
+        row("Data storage", r.persistence === "ok" ? "Persistent" : "Not safe (see Backups)", r.persistence === "ok" ? "good" : "bad"),
+        r.owner ? row("Schools on this server", String(r.schools)) : null,
+        r.owner ? row("Server starts recorded", String(r.boot_count)) : null,
+        row("Last automatic/full backup", lb.status ? `${lb.status === "ok" ? "Succeeded" : "FAILED"} ${fmtDateTime(lb.at)}` : "None yet", lb.status === "failed" ? "bad" : lb.status ? "good" : "warn"),
+        lb.last_success_at ? row("Last successful full backup", fmtDateTime(lb.last_success_at)) : null,
+        row("Server time", fmtDateTime(r.server_time)))),
+      card("Recent system errors", r.errors.length ? dataTable({ rows: r.errors, columns: [{ key: "created_at", label: "When", render: (e) => fmtDateTime(e.created_at) }, { key: "source", label: "Source" }, { key: "path", label: "Where" }, { key: "message", label: "Details", render: (e) => h("span", { class: "small" }, e.message || "") }] }) : empty("No errors recorded", "Technical errors will be listed here for administrators only.", "check"), { flush: true }),
+      h("div", null, button("Refresh", { ico: "refresh", onClick: () => healthTab(ctx, root) })));
+  });
 }
 
 function systemCard(st, redraw) {

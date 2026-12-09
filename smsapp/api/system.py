@@ -49,8 +49,14 @@ def status():
 @require("backups.manage")
 def full_create():
     _owner_only()
-    p = sysbackup.create_full_backup(current_app._get_current_object(), keep=current_app.config["BACKUP_KEEP"])
-    sysbackup.offsite_copy(current_app._get_current_object(), p)
+    app = current_app._get_current_object()
+    try:
+        p = sysbackup.create_full_backup(app, keep=app.config["BACKUP_KEEP"])
+        sysbackup.offsite_copy(app, p)
+    except Exception as e:
+        sysbackup.note_result(app, False, f"{type(e).__name__}: {e}")
+        raise
+    sysbackup.note_result(app, True, p.name)
     with tx():
         audit("system.full_backup", "backup", p.name)
     return jsonify({"name": p.name}), 201
@@ -107,3 +113,58 @@ def restore_on_empty_server():
         except sysbackup.BackupError as e:
             raise ApiError(422, str(e))
     return jsonify({"ok": True, **res})
+
+
+@bp.post("/client-error")
+def client_error():
+    """The browser reports a JavaScript error or a page that failed to load. Stored trimmed; rate limited."""
+    from .. import errorlog
+    from ..util import body
+
+    if not login_limiter.check("cerr:" + client_ip()):
+        return jsonify({"ok": False}), 429
+    d = body()
+    sch = tenancy.current_school()
+    errorlog.record(current_app.config, "browser", str(d.get("message", ""))[:1000], "", str(d.get("page", ""))[:200], sch["id"] if sch else None)
+    return jsonify({"ok": True})
+
+
+@bp.get("/health")
+@require("backups.manage")
+def health():
+    """Administrator-only health report. Platform owner sees server-wide detail; other schools see their own."""
+    import os
+    import shutil
+    import time
+
+    from .. import errorlog
+    from ..db import scalar
+
+    cfg = current_app.config
+    sch = tenancy.require_school()
+    t0 = time.monotonic()
+    scalar("SELECT 1")
+    db_ms = round((time.monotonic() - t0) * 1000, 1)
+    try:
+        owner = True
+        _owner_only()
+    except ApiError:
+        owner = False
+    ss = {}
+    with tenancy.master() as m:
+        ss = {r["key"]: r["value"] for r in m.execute("SELECT key, value FROM system_state")}
+    dbfile = Path(sch["db_path"])
+    out = {
+        "status": "ok", "database": {"connected": True, "response_ms": db_ms, "size_bytes": dbfile.stat().st_size if dbfile.exists() else 0},
+        "server_time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "owner": owner,
+        "last_backup": {"status": ss.get("backup_last_status"), "at": ss.get("backup_last_at"), "last_success_at": ss.get("backup_last_ok_at"), "detail": ss.get("backup_last_detail")},
+        "errors": errorlog.recent(cfg, 15, None if owner else sch["id"]),
+        "persistence": persistence.status(cfg)["risk"],
+    }
+    if owner:
+        du = shutil.disk_usage(cfg["DATA_DIR"])
+        out["disk"] = {"free_bytes": du.free, "total_bytes": du.total}
+        out["schools"] = len(tenancy.all_schools())
+        out["boot_count"] = int(ss.get("boot_count", 0) or 0)
+        out["errors_last_24h"] = sum(1 for e in out["errors"] if e["created_at"] >= time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400)))
+    return jsonify(out)

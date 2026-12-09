@@ -32,6 +32,15 @@ function applySavedAppearance() {
   if (p) { applyPrefs(p); saveLocal(p); }
 }
 
+// Report unexpected browser errors to the server (trimmed, rate limited) so administrators can see what failed.
+let _reported = 0;
+function reportError(message) {
+  if (_reported++ > 5) return;
+  post("/api/system/client-error", { message: String(message).slice(0, 800), page: location.hash }).catch(() => {});
+}
+window.addEventListener("error", (e) => reportError(e.message));
+window.addEventListener("unhandledrejection", (e) => { const r = e.reason; if (!(r instanceof ApiError)) reportError(r?.message || r); });
+
 // ------------------------------------------------------------ routes
 const ROUTES = {
   dashboard: { label: "Dashboard", icon: "dashboard", load: () => import("./pages/dashboard.js"), perm: () => true },

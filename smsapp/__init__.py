@@ -119,6 +119,9 @@ def create_app(overrides: dict | None = None) -> Flask:
     @app.errorhandler(Exception)
     def unhandled(e):
         app.logger.exception("Unhandled error [%s] %s %s", getattr(g, "request_id", "-"), request.method, request.path)
+        from . import errorlog
+        sch = getattr(g, "school", None)
+        errorlog.record(app.config, "server", f"{type(e).__name__}: {e}", getattr(g, "request_id", ""), f"{request.method} {request.path}", sch["id"] if sch else None)
         if request.path.startswith("/api/"):
             return jsonify({"error": {
                 "message": f"Something went wrong on the server. Reference: {getattr(g, 'request_id', '-')}",

@@ -246,3 +246,22 @@ def offsite_copy(app, path: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, dest / path.name)
     prune_full(dest, app.config["BACKUP_KEEP"])
+
+
+def note_result(app, ok: bool, detail: str) -> None:
+    """Remember the outcome of the latest full backup (shown on the System Health page) and log failures."""
+    from . import errorlog
+    from .util import utcnow_iso
+
+    c = sqlite3.connect(Path(app.config["DATA_DIR"]) / "master.db", timeout=10)
+    try:
+        c.execute("CREATE TABLE IF NOT EXISTS system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        for k, v in (("backup_last_status", "ok" if ok else "failed"), ("backup_last_at", utcnow_iso()), ("backup_last_detail", detail)):
+            c.execute("INSERT INTO system_state(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        if ok:
+            c.execute("INSERT INTO system_state(key, value) VALUES ('backup_last_ok_at', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utcnow_iso(),))
+        c.commit()
+    finally:
+        c.close()
+    if not ok:
+        errorlog.record(app.config, "backup", detail)

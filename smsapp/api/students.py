@@ -288,6 +288,25 @@ def set_status(sid):
     return jsonify({"student": _profile_core(sid)})
 
 
+@bp.get("/recycle-bin")
+@require("students.delete")
+def recycle_list():
+    from .. import recycle
+
+    return jsonify({"items": recycle.list_bin()})
+
+
+@bp.post("/recycle-bin/<int:bid>/restore")
+@require("students.delete")
+def recycle_restore(bid):
+    from .. import recycle
+
+    with tx():
+        r = recycle.restore(bid)
+        audit("student.restore", "student", r["student_id"], {"label": r["label"]})
+    return jsonify({"ok": True, **r})
+
+
 @bp.delete("/<int:sid>")
 @require("students.delete")
 def delete_student(sid):
@@ -296,6 +315,8 @@ def delete_student(sid):
     if body().get("confirm_admission_no", "") != s["admission_no"]:
         raise ApiError(422, "Type the student's admission number to confirm deletion.", fields={"confirm_admission_no": "Does not match."})
     with tx():
+        from .. import recycle
+        recycle.snapshot_student(sid, f"{s['full_name']} ({s['admission_no']})", u["id"])
         execute("DELETE FROM students WHERE id=?", (sid,))
         audit("student.delete", "student", sid, {"admission_no": s["admission_no"], "name": s["full_name"]})
     if s["photo_path"]:

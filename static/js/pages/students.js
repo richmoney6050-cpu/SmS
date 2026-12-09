@@ -25,6 +25,7 @@ async function list(ctx, view) {
   const exp = (format) => () => download("/api/students/export", { ...st, status: st.status || "any", format }, `students.${format}`).catch(errorToast);
   const makeActions = () => h("div", { class: "row" },
     button("Excel", { ico: "download", sm: true, title: "Export the filtered list to Excel", onClick: exp("xlsx") }), button("PDF", { ico: "file", sm: true, onClick: exp("pdf") }), button("CSV", { sm: true, onClick: exp("csv") }),
+    ctx.can("students.delete") ? button("Recycle bin", { ico: "trash", onClick: () => recycleDialog(() => draw()) }) : null,
     ctx.can("students.transfer") ? button("Promote class", { ico: "up", onClick: () => promoteDialog(ctx, () => draw()) }) : null,
     ctx.can("students.create") ? button("Import", { ico: "upload", onClick: () => importDialog(ctx, () => draw()) }) : null,
     ctx.can("students.create") ? button("Register student", { kind: "primary", ico: "plus", onClick: () => studentForm(ctx, null, () => draw()) }) : null);
@@ -229,4 +230,21 @@ function promoteDialog(ctx, done) {
     try { const r = await post("/api/students/promote", { academic_year_id: Number(toYear.value), items }); toast(`${r.moved} student(s) moved.`, "success"); m.close(); done?.(); } catch (e) { errorToast(e); }
   } });
   const m = modal({ title: "Promote a class", size: "lg", body: h("div", { class: "stack" }, h("div", { class: "form-grid" }, field("From class", from), field("Into academic year", toYear), field("Promote to class", toCls)), list), actions: [h("button", { class: "btn", type: "button", onclick: () => m.close() }, "Cancel"), go] });
+}
+
+
+// ------------------------------------------------------------ recycle bin
+async function recycleDialog(after) {
+  const body = h("div");
+  const draw = async () => {
+    try {
+      const r = await get("/api/students/recycle-bin");
+      mount(body, r.items.length ? h("div", { class: "stack-sm" }, r.items.map((i) => h("div", { class: "row", style: { justifyContent: "space-between", gap: "12px" } },
+        h("div", null, h("b", null, i.label), h("div", { class: "small muted" }, "Deleted " + fmtDate(i.deleted_at))),
+        button("Restore", { sm: true, ico: "refresh", onClick: async () => { try { await post(`/api/students/recycle-bin/${i.id}/restore`, {}); toast("Student restored with attendance and marks.", "success"); after(); draw(); } catch (e) { errorToast(e); } } }))))
+        : empty("The recycle bin is empty", "Deleted students appear here so a mistake can be undone.", "trash"));
+    } catch (e) { mount(body, notice(e.message, "bad", "alert")); }
+  };
+  modal({ title: "Recycle bin", body, size: "lg" });
+  draw();
 }
