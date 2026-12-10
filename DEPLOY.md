@@ -72,3 +72,25 @@ shows a Reload screen if it has not started within 15 seconds. Administrators ca
 to see database status, disk space, the last backup result and recent technical errors (browser errors are reported there too).
 A stale browser copy is the most common cause after an update: clear the site's data or hard-refresh.
 Deleted students go to Manage Students > Recycle bin and can be restored with their attendance and marks.
+
+---
+
+## Durable storage in PostgreSQL (for hosts without a persistent disk, e.g. Joytree)
+
+If your host erases the app's disk on every deploy and offers a managed PostgreSQL database, connect it and the
+data survives anyway.
+
+1. Create the PostgreSQL database in your hosting panel and **set a long random password** (20+ characters).
+2. In the app's environment variables add `DATABASE_URL` with the database's **internal** connection string, e.g.
+   `postgresql://USER:PASSWORD@localhost:14014/DBNAME` (the host/port are shown on the database's Connect tab).
+   The app also accepts `SMS_PG_URL`. Optional: `SMS_PG_SYNC_SECONDS` (default 30), `SMS_PG_KEEP` (default 10).
+3. Deploy. The app keeps working from its fast local files, and copies every change to PostgreSQL as a verified full
+   snapshot within ~30 seconds, and again when the server is told to stop for a redeploy.
+4. On start-up, **if the local disk holds no schools** (a fresh container) the newest complete snapshot is restored
+   automatically before the first page loads: schools, accounts, students, attendance, results, fees and uploads.
+   If the local disk already has data it is never overwritten, and an empty server never pushes over good snapshots.
+5. Check Administration > System health > "Durable copy in PostgreSQL" (shows the time of the latest snapshot).
+
+Limits: it is a copy made every ~30 seconds, not a per-keystroke database, so a crash can lose the last half-minute of
+changes. Do not run two *different* servers against the same PostgreSQL database. During a deploy there can be a few
+seconds where old and new containers both run; avoid editing data during a deploy. Keep downloading full backups too.

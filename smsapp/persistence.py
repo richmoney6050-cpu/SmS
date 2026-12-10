@@ -59,9 +59,14 @@ def status(cfg: dict) -> dict:
         problems.append("The data folder is not on a separate persistent volume, so it may be erased when the server is rebuilt.")
     if not explicit and cfg["ENV"] == "production":
         problems.append("SMS_DATA_DIR is not set.")
+    from . import pgstore
+    if pgstore.enabled():
+        # Data is mirrored into PostgreSQL and restored automatically on an empty disk, so a temporary disk is not fatal.
+        problems = [p for p in problems if "separate persistent volume" not in p and "inside the application folder" not in p and "SMS_DATA_DIR is not set" not in p]
+        inside_app = False
     risk = "danger" if (inside_app or not writable) and cfg["ENV"] == "production" else ("warning" if problems else "ok")
     return {"risk": risk, "problems": problems, "data_dir": str(data), "on_separate_volume": mount,
-            "inside_app_folder": inside_app, "offsite_configured": bool(cfg.get("OFFSITE_BACKUP_DIR"))}
+            "inside_app_folder": inside_app, "offsite_configured": bool(cfg.get("OFFSITE_BACKUP_DIR")), "postgres_mirror": pgstore.enabled()}
 
 
 def enforce(cfg: dict, log) -> None:

@@ -384,6 +384,7 @@ async function healthTab(ctx, root) {
         row("Database", r.database.connected ? `Connected (${r.database.response_ms} ms)` : "Not connected", r.database.connected ? "good" : "bad"),
         row("Database size (this school)", size(r.database.size_bytes)),
         r.disk ? row("Disk space free", `${size(r.disk.free_bytes)} of ${size(r.disk.total_bytes)}`, r.disk.free_bytes < 500 * 1048576 ? "bad" : "good") : null,
+        r.postgres?.enabled ? row("Durable copy in PostgreSQL", r.postgres.reachable === false ? `Unreachable: ${r.postgres.last_error || ""}` : r.postgres.latest_snapshot ? `Up to date as of ${fmtDateTime(r.postgres.latest_snapshot.created_at)}${r.postgres.pending ? " (a newer change is waiting to sync)" : ""}` : "Waiting for first sync", r.postgres.reachable === false ? "bad" : r.postgres.latest_snapshot ? "good" : "warn") : row("Durable copy in PostgreSQL", "Not connected (set DATABASE_URL)", "warn"),
         row("Data storage", r.persistence === "ok" ? "Persistent" : "Not safe (see Backups)", r.persistence === "ok" ? "good" : "bad"),
         r.owner ? row("Schools on this server", String(r.schools)) : null,
         r.owner ? row("Server starts recorded", String(r.boot_count)) : null,

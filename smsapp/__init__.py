@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import backup as backup_mod
+from . import pgstore
 from . import db as dbm
 from .config import build_config
 from .security import check_csrf, check_origin, current_user, ensure_csrf
@@ -42,12 +43,15 @@ def create_app(overrides: dict | None = None) -> Flask:
     from . import tenancy
 
     with app.app_context():
+        from . import pgstore
+        pgstore.restore_if_needed(app)  # fresh disk + PostgreSQL snapshot available -> bring every school back first
         tenancy.init_master()
         from . import persistence
         persistence.enforce(app.config, app.logger)
         app.config["SYSTEM_STATE"] = persistence.record_boot(Path(app.config["DATA_DIR"]) / "master.db")
         tenancy.adopt_legacy(app)
         applied = tenancy.migrate_all(app)
+    pgstore.start_background(app)
     if applied:
         app.logger.info("Applied migrations: %s", ", ".join(applied))
 
@@ -82,6 +86,12 @@ def create_app(overrides: dict | None = None) -> Flask:
                 session["seen"] = now
         backup_mod.maybe_auto_backup(app)
         return None
+
+    @app.after_request
+    def durable_sync_mark(resp):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and resp.status_code < 400 and request.path != "/api/system/client-error":
+            pgstore.mark_dirty()
+        return resp
 
     @app.after_request
     def secure_headers(resp):

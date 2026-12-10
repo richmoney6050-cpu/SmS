@@ -129,6 +129,36 @@ def client_error():
     return jsonify({"ok": True})
 
 
+def _pg_info():
+    from .. import pgstore
+
+    st = pgstore.status()
+    if st["enabled"]:
+        try:
+            st["latest_snapshot"] = pgstore.latest_info()
+            st["reachable"] = True
+        except Exception as e:
+            st["reachable"] = False
+            st["last_error"] = st["last_error"] or f"{type(e).__name__}: {e}"[:200]
+    return st
+
+
+@bp.post("/postgres-sync")
+@require("backups.manage")
+def postgres_sync():
+    """Copy everything to PostgreSQL right now (platform owner)."""
+    from .. import pgstore
+
+    _owner_only()
+    if not pgstore.enabled():
+        raise ApiError(422, "No PostgreSQL database is connected (set DATABASE_URL).")
+    try:
+        r = pgstore.push(current_app._get_current_object())
+    except Exception as e:
+        raise ApiError(502, f"Could not reach the PostgreSQL database: {e}")
+    return jsonify({"ok": True, **r})
+
+
 @bp.get("/health")
 @require("backups.manage")
 def health():
@@ -160,6 +190,7 @@ def health():
         "last_backup": {"status": ss.get("backup_last_status"), "at": ss.get("backup_last_at"), "last_success_at": ss.get("backup_last_ok_at"), "detail": ss.get("backup_last_detail")},
         "errors": errorlog.recent(cfg, 15, None if owner else sch["id"]),
         "persistence": persistence.status(cfg)["risk"],
+        "postgres": _pg_info(),
     }
     if owner:
         du = shutil.disk_usage(cfg["DATA_DIR"])
