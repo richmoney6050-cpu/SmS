@@ -50,6 +50,7 @@ const ROUTES = {
   reports: { label: "Reports", icon: "chart", load: () => import("./pages/reports.js"), perm: () => canAny("reports.student", "reports.class", "reports.school") },
   fees: { label: "Fees & Dues Management", icon: "wallet", load: () => import("./pages/fees.js"), perm: () => can("fees.view") },
   messaging: { label: "Parent Messaging", icon: "send", load: () => import("./pages/messaging.js"), perm: () => can("messaging.send") || can("messaging.manage") },
+  announcements: { label: "Announcements", icon: "bell", load: () => import("./pages/announcements.js"), perm: () => true },
   help: { label: "Help & Support", icon: "info", load: () => import("./pages/help.js"), perm: () => true, hidden: true },
   appearance: { label: "Appearance & Themes", icon: "palette", load: () => import("./pages/appearance.js"), perm: () => true, hidden: true },
   admin: { label: "Administration", icon: "settings", load: () => import("./pages/admin.js"), perm: () => canAny("users.manage", "roles.manage", "assignments.manage", "setup.manage", "grading.manage", "settings.manage", "audit.view", "backups.manage"), hidden: true },
@@ -364,7 +365,7 @@ async function updateBell() {
 }
 
 function navItems() {
-  return ["dashboard", "students", "attendance", "exams", "reports", "fees", "messaging"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
+  return ["dashboard", "students", "attendance", "exams", "reports", "fees", "messaging", "announcements"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
 }
 
 function userMenu() {
