@@ -395,17 +395,25 @@ def create_assignment():
         current = row("SELECT u.full_name FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id "
                       "JOIN users u ON u.id=t.user_id WHERE a.class_id=? AND a.is_class_teacher=1", (data["class_id"],))
         if current:
-            raise ApiError(409, f"{current['full_name']} is already the class teacher. Remove that assignment first.")
+            if not d.get("replace"):
+                raise ApiError(409, f"{current['full_name']} is already the class teacher of this class. Choose 'Replace' to change it.", code="class_teacher_exists")
+            execute("DELETE FROM class_teacher_assignments WHERE class_id=? AND is_class_teacher=1", (data["class_id"],))
         sql_args = (data["class_id"], data["teacher_id"], None, 1)
     else:
         if not data["subject_id"]:
             raise ApiError(422, "Choose a subject, or tick 'Class teacher'.", fields={"subject_id": "Required."})
+        if scalar("SELECT 1 FROM subjects WHERE id=?", (data["subject_id"],)) is None:
+            raise ApiError(422, "Choose a valid subject.", fields={"subject_id": "Unknown subject."})
         if scalar("SELECT 1 FROM class_subjects WHERE class_id=? AND subject_id=?", (data["class_id"], data["subject_id"])) is None:
-            raise ApiError(422, "That subject is not offered by this class. Add it under the class's subjects first.", fields={"subject_id": "Not offered by this class."})
+            # Assigning a subject teacher is what makes the class study the subject, so link it automatically
+            # instead of failing with "not offered by this class".
+            execute("INSERT INTO class_subjects(class_id, subject_id) VALUES (?,?)", (data["class_id"], data["subject_id"]))
         current = row("SELECT u.full_name FROM class_teacher_assignments a JOIN teachers t ON t.id=a.teacher_id "
                       "JOIN users u ON u.id=t.user_id WHERE a.class_id=? AND a.subject_id=?", (data["class_id"], data["subject_id"]))
         if current:
-            raise ApiError(409, f"{current['full_name']} already teaches this subject in this class. Remove that assignment first.")
+            if not d.get("replace"):
+                raise ApiError(409, f"{current['full_name']} already teaches this subject in this class. Choose 'Replace' to change it.", code="subject_teacher_exists")
+            execute("DELETE FROM class_teacher_assignments WHERE class_id=? AND subject_id=?", (data["class_id"], data["subject_id"]))
         sql_args = (data["class_id"], data["teacher_id"], data["subject_id"], 0)
     with tx():
         aid = insert("INSERT INTO class_teacher_assignments(class_id, teacher_id, subject_id, is_class_teacher) VALUES (?,?,?,?)", sql_args)

@@ -218,7 +218,8 @@ async function resultsView(ctx, root, exam) {
       card("Individual student performance", dataTable({ rows: r.students, sortKey: "position", columns: [{ key: "class_name", label: "Class" }, { key: "position", label: "Position", align: "center", sortValue: (s) => s.position ?? 9999, render: (s) => (s.position ? ord(s.position) : h("span", { class: "muted", title: "Ranked only when every subject has marks" }, "-")) }, { key: "student_name", label: "Student", render: (s) => studentLink(s.student_id, s.student_name) }, { key: "average", label: "Average", align: "right", sortValue: (s) => s.average ?? -1, render: (s) => fmtPct(s.average) }, { key: "grade", label: "Grade", align: "center", render: (s) => gradeBadge(s.grade) }, { key: "subjects_done", label: "Subjects complete", align: "right", render: (s) => `${s.subjects_done}/${s.subjects_total}` }], empty: empty("No results yet", "Results appear as marks are entered.", "exam") }), { flush: true }));
   });
   cls.addEventListener("change", draw);
-  mount(root, classes.length > 1 ? h("div", { class: "toolbar" }, field("Class", cls)) : null, out);
+  const toParents = ctx.can("messaging.send") ? button("Publish / send to parents", { ico: "send", onClick: () => { location.hash = `#/messaging/send?exam=${exam.id}` + (cls.value || classes.length === 1 ? `&class=${cls.value || classes[0][0]}` : ""); } }) : null;
+  mount(root, h("div", { class: "toolbar" }, classes.length > 1 ? field("Class", cls) : null, toParents), out);
   await draw();
 }
 

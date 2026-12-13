@@ -150,7 +150,8 @@ async function assignmentsTab(ctx, root) {
 
 function assignDialog(ctx, teachers, classes, done) {
   if (!teachers.length) return toast("Create a teacher account first (Users and permissions).", "warn", 6000);
-  const subjOf = (cid) => (classes.find((c) => String(c.id) === String(cid))?.subject_ids || []).map((id) => ctx.meta.subjects.find((s) => s.id === id)).filter(Boolean);
+  // Every active subject can be chosen: assigning a subject teacher also makes the class study that subject.
+  const subjOf = () => ctx.meta.subjects.filter((s) => s.is_active !== false);
   const f = {
     teacher_id: named("teacher_id", field("Teacher", select(teachers.map((t) => [t.id, `${t.full_name} (${t.staff_id})`]), teachers[0].id), { required: true })),
     class_id: named("class_id", field("Class", select(classes.map((c) => [c.id, c.name]), classes[0]?.id), { required: true })),
@@ -161,7 +162,12 @@ function assignDialog(ctx, teachers, classes, done) {
   val(f, "class_id").addEventListener("change", fillSubjects); cls.cb.addEventListener("change", fillSubjects); fillSubjects();
   const form = h("form", { class: "stack", novalidate: true }, ...Object.values(f), cls.node);
   dlg("Assign teacher", form, "Assign", async (m) => {
-    await post("/api/assignments", { teacher_id: Number(val(f, "teacher_id").value), class_id: Number(val(f, "class_id").value), is_class_teacher: cls.cb.checked, subject_id: cls.cb.checked ? null : Number(val(f, "subject_id").value) || null });
+    const payload = { teacher_id: Number(val(f, "teacher_id").value), class_id: Number(val(f, "class_id").value), is_class_teacher: cls.cb.checked, subject_id: cls.cb.checked ? null : Number(val(f, "subject_id").value) || null };
+    try { await post("/api/assignments", payload); }
+    catch (e) {
+      if (!["class_teacher_exists", "subject_teacher_exists"].includes(e.code) || !(await confirmDialog({ title: "Replace the current teacher?", message: e.message.replace(" Choose 'Replace' to change it.", "") + " Replace them with the teacher you selected?", confirmText: "Replace" }))) throw e;
+      await post("/api/assignments", { ...payload, replace: true });
+    }
     m.close(); toast("Teacher assigned.", "success"); await ctx.refreshMeta?.(); done();
   }, "sm");
 }

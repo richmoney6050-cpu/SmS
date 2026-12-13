@@ -294,6 +294,8 @@ def _edit_state(u, exam, es) -> tuple[bool, str | None]:
     ok, reason = marks_access(u, es["class_id"], es["subject_id"])
     if not ok:
         return False, reason
+    if scalar("SELECT 1 FROM exam_publications WHERE examination_id=? AND class_id=?", (exam["id"], es["class_id"])):
+        return False, "Results for this class are published and locked. Unpublish them first if marks must change."
     if "marks.edit_any" in u["perms"]:
         return True, None
     if exam["status"] != "open":
@@ -558,6 +560,8 @@ def reopen_marks(eid):
     es = _es(eid, class_id, d.get("subject_id") if isinstance(d.get("subject_id"), int) else -1)
     if es["status"] != "submitted":
         raise ApiError(409, "These marks are not submitted.")
+    if scalar("SELECT 1 FROM exam_publications WHERE examination_id=? AND class_id=?", (eid, class_id)):
+        raise ApiError(409, "Results for this class are published. Unpublish them before reopening marks.", code="published")
     with tx():
         execute("UPDATE examination_subjects SET status='open', submitted_by=NULL, submitted_at=NULL WHERE id=?", (es["id"],))
         audit("marks.reopen", "examination_subject", es["id"], {"class": es["class_name"], "subject": es["subject_name"]})

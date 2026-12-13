@@ -16,6 +16,9 @@ PERMISSIONS = [
     ("exams.view", "View examinations and results", "Examinations"),
     ("exams.manage", "Create and manage examinations", "Examinations"),
     ("exams.enter_marks", "Enter marks for assigned class subjects", "Examinations"),
+    ("exams.publish", "Publish examination results", "Examinations"),
+    ("messaging.send", "Send results and messages to parents by SMS and WhatsApp", "Parent communication"),
+    ("messaging.manage", "Configure SMS and WhatsApp providers and message templates", "Parent communication"),
     ("marks.edit_any", "Edit any marks and reopen submitted marks", "Examinations"),
     ("reports.student", "Generate student reports", "Reports"),
     ("reports.class", "Generate class reports", "Reports"),
@@ -44,7 +47,7 @@ SYSTEM_ROLES = {
         "description": "Monitors every class and teacher from the Central Command Centre.",
         "perms": [
             "school.view_all", "command.view", "students.view", "attendance.view", "exams.view",
-            "exams.manage", "reports.student", "reports.class", "reports.school",
+            "exams.manage", "exams.publish", "messaging.send", "reports.student", "reports.class", "reports.school",
         ],
     },
     "teacher": {

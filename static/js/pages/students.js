@@ -108,7 +108,7 @@ async function profile(ctx, view, id) {
     ctx.can("students.edit") && s.status !== "archived" ? button(s.status === "active" ? "Deactivate" : "Reactivate", { ico: s.status === "active" ? "x" : "check", onClick: () => statusAction(s, reload) }) : null,
     ctx.can("students.delete") ? button("Delete", { kind: "danger", ico: "trash", onClick: () => deleteAction(s) }) : null,
   ];
-  const items = [["personal", "Personal", "user"], ["admission", "Admission", "file"], ["class", "Class", "school"], ["attendance", "Attendance", "calendar"], ["exams", "Examination results", "exam"], ["summary", "Performance summary", "chart"]];
+  const items = [["personal", "Personal", "user"], ["admission", "Admission", "file"], ["class", "Class", "school"], ["attendance", "Attendance", "calendar"], ["exams", "Examination results", "exam"], ["summary", "Performance summary", "chart"], ["guardians", "Parents / guardians", "users"]];
   const drawNav = () => mount(nav, tabs(items.map(([i, l, ic]) => ({ id: i, label: l, icon: ic })), active, (t) => { active = t; drawNav(); drawPanel(); }));
   const drawPanel = () => mount(panel, panels[active]());
   const kv = (rows) => h("dl", { class: "def" }, rows.map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v ?? "-"))));
@@ -120,6 +120,7 @@ async function profile(ctx, view, id) {
     attendance: () => attendancePanel(d),
     exams: () => examsPanel(d),
     summary: () => summaryPanel(d),
+    guardians: () => guardiansPanel(ctx, s, () => drawPanel()),
   };
   drawNav(); drawPanel();
   mount(view, backLink("#/students", "All students"), h("div", { class: "page-head" }, h("div", { class: "row", style: { flexWrap: "nowrap" } }, avatar(s, 72), h("div", null, h("h1", null, s.full_name), h("div", { class: "row", style: { marginTop: "6px" } }, badge(s.admission_no, "info"), s.class_name ? badge(s.class_name, "") : null, badge(cap(s.status), STATUS_TONE[s.status])))), h("div", { class: "row" }, actions)), nav, panel);
@@ -247,4 +248,36 @@ async function recycleDialog(after) {
   };
   modal({ title: "Recycle bin", body, size: "lg" });
   draw();
+}
+
+
+// Several guardians per student; each can be switched on or off for result messages.
+function guardiansPanel(ctx, s, redraw) {
+  const box = h("div");
+  const canEdit = ctx.can("students.edit");
+  const draw = () => load(box, async () => {
+    const r = await get(`/api/students/${s.id}/guardians`);
+    return card("Parents / guardians", h("div", { class: "stack" },
+      dataTable({ rows: r.guardians, empty: empty("No guardians registered", "Add a parent or guardian so results and notices can reach them.", "users"), columns: [
+        { key: "full_name", label: "Name", render: (g) => h("div", null, h("b", null, g.full_name), g.is_primary ? h("span", null, " ", badge("Primary", "info")) : null) },
+        { key: "relationship", label: "Relationship" }, { key: "phone", label: "Phone" }, { key: "whatsapp_phone", label: "WhatsApp", render: (g) => g.whatsapp_phone || "-" },
+        { key: "can_receive_results", label: "Gets results", render: (g) => (g.can_receive_results ? badge("Yes", "good") : badge("No", "")) },
+        { key: "act", label: "", sortable: false, render: (g) => (canEdit ? h("div", { class: "row" }, button("Edit", { sm: true, onClick: () => dlg(g) }), button("Remove", { sm: true, kind: "danger", onClick: async () => {
+          if (!(await confirmDialog({ title: "Remove guardian?", message: `${g.full_name} will no longer receive messages for ${s.full_name}.`, confirmText: "Remove" }))) return;
+          try { await del(`/api/guardians/${g.id}`); toast("Guardian removed.", "success"); draw(); } catch (e) { errorToast(e); } } })) : null) }] }),
+      canEdit ? h("div", null, button("Add guardian", { kind: "primary", ico: "plus", onClick: () => dlg(null) })) : null), { flush: true });
+  });
+  function dlg(g) {
+    const f = { name: input({ value: g?.full_name || "" }), relationship: input({ value: g?.relationship || "Parent" }), phone: input({ type: "tel", value: g?.phone || "" }), whatsapp: input({ type: "tel", value: g?.whatsapp_phone || "", placeholder: "Same as phone if blank" }),
+      primary: h("input", { type: "checkbox", checked: g ? !!g.is_primary : false }), results: h("input", { type: "checkbox", checked: g ? !!g.can_receive_results : true }) };
+    const body = h("div", { class: "stack" }, field("Full name", f.name, { required: true }), field("Relationship", f.relationship), field("Phone number", f.phone, { hint: "e.g. 0241234567" }), field("WhatsApp number", f.whatsapp),
+      h("label", { class: "row", style: { gap: "6px" } }, f.primary, "Primary guardian"), h("label", { class: "row", style: { gap: "6px" } }, f.results, "Receives exam results"));
+    const save = button("Save", { kind: "primary", onClick: async () => {
+      const data = { full_name: f.name.value, relationship: f.relationship.value, phone: f.phone.value, whatsapp_phone: f.whatsapp.value, is_primary: f.primary.checked, can_receive_results: f.results.checked };
+      try { g ? await put(`/api/guardians/${g.id}`, data) : await post(`/api/students/${s.id}/guardians`, data); toast("Saved.", "success"); m.close(); draw(); } catch (e) { errorToast(e); }
+    } });
+    const m = modal({ title: g ? "Edit guardian" : "Add guardian", size: "sm", body, actions: [button("Cancel", { onClick: () => m.close() }), save] });
+  }
+  draw();
+  return box;
 }

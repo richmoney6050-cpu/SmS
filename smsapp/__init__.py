@@ -70,7 +70,8 @@ def create_app(overrides: dict | None = None) -> Flask:
             return None
         if request.path in ("/api/system/restore", "/api/system/full-backup/verify"):
             request.max_content_length = 1024 * 1024 * 1024  # whole-system backups are larger than normal uploads
-        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        webhook = request.path.startswith("/api/messaging/webhook/")  # provider callbacks: authenticated by token/signature
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not webhook:
             check_origin()
             check_csrf()
         # Idle and absolute session timeouts.

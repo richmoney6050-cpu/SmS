@@ -49,6 +49,7 @@ const ROUTES = {
   exams: { label: "Examination", icon: "exam", load: () => import("./pages/exams.js"), perm: () => can("exams.view") },
   reports: { label: "Reports", icon: "chart", load: () => import("./pages/reports.js"), perm: () => canAny("reports.student", "reports.class", "reports.school") },
   fees: { label: "Fees & Dues Management", icon: "wallet", load: () => import("./pages/fees.js"), perm: () => can("fees.view") },
+  messaging: { label: "Parent Messaging", icon: "send", load: () => import("./pages/messaging.js"), perm: () => can("messaging.send") || can("messaging.manage") },
   help: { label: "Help & Support", icon: "info", load: () => import("./pages/help.js"), perm: () => true, hidden: true },
   appearance: { label: "Appearance & Themes", icon: "palette", load: () => import("./pages/appearance.js"), perm: () => true, hidden: true },
   admin: { label: "Administration", icon: "settings", load: () => import("./pages/admin.js"), perm: () => canAny("users.manage", "roles.manage", "assignments.manage", "setup.manage", "grading.manage", "settings.manage", "audit.view", "backups.manage"), hidden: true },
@@ -61,7 +62,7 @@ function dashboardLabel() { return can("command.view") ? "Command Centre" : "My 
 async function boot() {
   try {
     const me = await get("/api/auth/me");
-    setCsrf(me.csrf); state.school = me.school; state.needsSetup = !!me.needs_setup; setTimezone(me.school.timezone);
+    setCsrf(me.csrf); state.school = me.school; state.needsSetup = !!me.needs_setup; state.registrationOpen = me.registration_open !== false; setTimezone(me.school.timezone);
     if (me.user) { state.user = me.user; await afterSignIn(); } else showAuth();
   } catch (e) {
     mount(root, h("div", { class: "empty", style: { marginTop: "20vh" } }, h("h3", null, "Cannot reach the server"), h("p", null, e.message), button("Try again", { kind: "primary", onClick: () => location.reload() })));
@@ -108,7 +109,7 @@ function showWelcomePage() {
       h("p", null, "A smarter and simpler way to manage students, attendance, examinations and school reports."),
       h("div", { class: "welcome-actions" },
         h("a", { class: "btn primary lg", href: "#/login" }, icon("login"), "Sign In"),
-        h("a", { class: "btn lg", href: "#/register" }, icon("plus"), "Create Account")),
+        state.registrationOpen === false ? null : h("a", { class: "btn lg", href: "#/register" }, icon("plus"), "Create Account")),
       state.needsSetup ? h("p", { class: "small" }, "Moved or updated your server? ", h("a", { href: "#/restore" }, "Restore all schools from a backup file")) : null,
       h("ul", { class: "welcome-points" }, ["Students and classes", "Weekly attendance registers", "Examinations and positions", "Report cards and school-wide monitoring"].map((t) => h("li", null, icon("check"), t))))));
 }
@@ -174,7 +175,7 @@ function showLogin() {
     } catch (err) { applyErrors(form, err); if (!(err instanceof ApiError)) errorToast(err); pw.input.value = ""; }
     finally { submit.removeAttribute("aria-busy"); }
   } }, user, pw.node, submit,
-  h("div", { class: "linkrow" }, h("a", { href: "#/forgot" }, "Forgot password?"), h("a", { href: "#/register" }, "Register your school")));
+  h("div", { class: "linkrow" }, h("a", { href: "#/forgot" }, "Forgot password?"), state.registrationOpen === false ? null : h("a", { href: "#/register" }, "Register your school")));
   authLayout("Sign in", "Use the username created for you when you registered (for example johnmensah01).", form);
   user.querySelector("input").focus();
 }
@@ -325,7 +326,7 @@ async function updateBell() {
 }
 
 function navItems() {
-  return ["dashboard", "students", "attendance", "exams", "reports", "fees"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
+  return ["dashboard", "students", "attendance", "exams", "reports", "fees", "messaging"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
 }
 
 function userMenu() {

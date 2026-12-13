@@ -94,3 +94,9 @@ data survives anyway.
 Limits: it is a copy made every ~30 seconds, not a per-keystroke database, so a crash can lose the last half-minute of
 changes. Do not run two *different* servers against the same PostgreSQL database. During a deploy there can be a few
 seconds where old and new containers both run; avoid editing data during a deploy. Keep downloading full backups too.
+
+## Single-school mode
+Set `SMS_SINGLE_SCHOOL=1` to run this as one school's system. The first school can still be created; after that the Register/Create Account pages are hidden and `/api/auth/register` is refused. Existing schools and data are not touched.
+
+## Sending results to parents (SMS / WhatsApp)
+Nothing is sent until you configure a provider under Parent Messaging > Settings (or by environment variables). You need: an Arkesel API key or Hubtel client ID/secret plus an approved sender ID; for WhatsApp, a Cloud API Phone Number ID, access token, an approved template (one body variable) and the app secret, with the callback URL shown in Settings registered in Meta. Use the Test buttons first. Delivery is only shown as Delivered/Read when the provider reports it.

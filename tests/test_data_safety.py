@@ -186,3 +186,24 @@ def test_restore_brings_back_linked_attendance(app, admin, school):
     bid = admin.get("/api/students/recycle-bin").j["items"][0]["id"]
     admin.post(f"/api/students/recycle-bin/{bid}/restore")
     assert att(sid) == n
+
+
+def test_assignment_autolinks_subject_and_replace(admin, school):
+    from conftest import Api  # noqa
+    ts = admin.get("/api/teachers").j
+    teachers = ts.get("teachers") or ts.get("items")
+    subj = admin.get("/api/subjects").j["subjects"]
+    cls = admin.get("/api/classes").j["classes"]
+    cid = cls[-1]["id"]
+    # subject not yet offered by the class: assignment links it automatically
+    free = [s for s in subj if s["id"] not in (cls[-1].get("subject_ids") or [])]
+    if free:
+        r = admin.post("/api/assignments", {"teacher_id": teachers[0]["id"], "class_id": cid, "subject_id": free[0]["id"]})
+        assert r.status_code == 201, r.j
+    # class teacher conflict + replace
+    r1 = admin.post("/api/assignments", {"teacher_id": teachers[0]["id"], "class_id": cid, "is_class_teacher": True})
+    r2 = admin.post("/api/assignments", {"teacher_id": teachers[-1]["id"], "class_id": cid, "is_class_teacher": True})
+    if r1.status_code == 201:
+        assert r2.status_code == 409 and r2.j["error"]["code"] == "class_teacher_exists"
+        r3 = admin.post("/api/assignments", {"teacher_id": teachers[-1]["id"], "class_id": cid, "is_class_teacher": True, "replace": True})
+        assert r3.status_code == 201

@@ -34,6 +34,15 @@ def _school_public() -> dict:
     }
 
 
+def _registration_open() -> bool:
+    """SMS_SINGLE_SCHOOL=1 turns this into a one-school system: the first school can still be created, then registration closes.
+    Existing schools and data are untouched."""
+    import os
+    if os.environ.get("SMS_SINGLE_SCHOOL", "").lower() not in ("1", "true", "yes"):
+        return True
+    return not tenancy.all_schools()
+
+
 @bp.get("/me")
 def me():
     csrf = ensure_csrf()
@@ -45,6 +54,7 @@ def me():
         "school": _school_public() if sch else {"name": "School Management System", "motto": "", "has_logo": False,
                                                  "timezone": "UTC", "refresh_seconds": 60},
         "needs_setup": not tenancy.all_schools(),
+        "registration_open": _registration_open(),
         "email_enabled": mailer.configured(),
     })
 
@@ -118,6 +128,8 @@ def register():
     from ..db import insert
     from ..util import V
 
+    if not _registration_open():
+        raise ApiError(403, "This system is set up for a single school. New school registration is closed.", code="registration_closed")
     d = body()
     v = (V(d).str("school_name", "School name", min_len=2, max_len=120)
          .str("full_name", "Full name", min_len=2, max_len=120)
