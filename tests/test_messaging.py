@@ -255,3 +255,14 @@ def test_totp_two_factor_login(admin, school, app):
     c2 = Api(app)
     c2.get("/api/auth/me")
     assert c2.post("/api/auth/login", {**cred, "code": out["backup_codes"][0]}).status_code == 401  # single use
+
+
+def test_required_mfa_blocks_admin_until_enabled(admin, school, monkeypatch):
+    from smsapp import mfa
+    monkeypatch.setenv("SMS_REQUIRE_MFA", "1")
+    assert admin.get("/api/auth/me").j["user"]["mfa_required"] is True
+    r = admin.get("/api/students")
+    assert r.status_code == 403 and r.j["error"]["code"] == "mfa_setup_required"
+    setup = admin.post("/api/auth/mfa/setup", {}).j
+    assert admin.post("/api/auth/mfa/enable", {"code": mfa._hotp(setup["secret"], int(__import__("time").time() // 30))}).status_code == 200
+    assert admin.get("/api/students").status_code == 200

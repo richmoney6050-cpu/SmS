@@ -182,6 +182,7 @@ def public_user(u: dict) -> dict:
         "teacher_id": u["teacher_id"],
         "staff_id": u["staff_id"],
         "must_change_password": bool(u["must_change_password"]),
+        "mfa_required": mfa_setup_required(u),
         "mfa_enabled": bool(scalar("SELECT totp_enabled FROM users WHERE id=?", (u["id"],))),
         "scope_all": u["class_ids"] is None,
     }
@@ -189,6 +190,16 @@ def public_user(u: dict) -> dict:
 
 # Endpoints that stay reachable while a password change is pending.
 _OPEN_WHILE_PENDING = {"auth.me", "auth.logout", "auth.change_password"}
+_OPEN_FOR_MFA_SETUP = {"auth.me", "auth.logout", "auth.mfa_status", "auth.mfa_setup", "auth.mfa_enable"}
+_PRIVILEGED = {"users.manage", "roles.manage", "settings.manage", "backups.manage"}
+
+
+def mfa_setup_required(u: dict) -> bool:
+    """With SMS_REQUIRE_MFA=1, accounts that can manage users, roles, settings or backups must have two-factor sign-in on."""
+    import os
+    if os.environ.get("SMS_REQUIRE_MFA", "").lower() not in ("1", "true", "yes"):
+        return False
+    return bool(_PRIVILEGED & set(u["perms"])) and not scalar("SELECT totp_enabled FROM users WHERE id=?", (u["id"],))
 
 
 def require(*codes, any_of: bool = False):
@@ -202,6 +213,8 @@ def require(*codes, any_of: bool = False):
                 raise ApiError(401, "Please sign in to continue.", code="auth_required")
             if u["must_change_password"] and request.endpoint not in _OPEN_WHILE_PENDING:
                 raise ApiError(403, "You must change your password before continuing.", code="password_change_required")
+            if request.endpoint not in _OPEN_FOR_MFA_SETUP and mfa_setup_required(u):
+                raise ApiError(403, "Turn on two-factor sign-in to continue. It is required for administrator accounts.", code="mfa_setup_required")
             if codes:
                 held = [c in u["perms"] for c in codes]
                 if not (any(held) if any_of else all(held)):

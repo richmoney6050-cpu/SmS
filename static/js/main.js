@@ -76,6 +76,7 @@ async function afterSignIn() {
   setCsrf((await get("/api/auth/me")).csrf);
   document.title = `${state.school.name} | SMS`;
   if (state.user.must_change_password) return forcePasswordChange();
+  if (state.user.mfa_required) return forceMfaSetup();
   render();
   updateBell();
   if (!state.user.onboarding_done) setTimeout(runTour, 700);
@@ -284,6 +285,13 @@ async function showVerify() {
   try { await post("/api/auth/verify-email", { token }); body = h("div", { class: "stack" }, notice("Your email address is confirmed. Thank you.", "good", "check"), h("a", { class: "btn primary", href: "#/login" }, "Continue")); }
   catch (e) { body = h("div", { class: "stack" }, notice(e.message, "bad", "alert"), h("a", { class: "btn", href: "#/login" }, "Back to sign in")); }
   authLayout("Email confirmation", "", body);
+}
+
+function forceMfaSetup() {
+  authLayout("Turn on two-factor sign-in", "Administrator accounts must use an authenticator app. Set it up now to continue.", h("div", { class: "stack" },
+    button("Set up now", { kind: "primary", onClick: () => mfaDialog() }),
+    button("I have finished setting up", { onClick: async () => { const me = await get("/api/auth/me"); state.user = me.user; if (state.user.mfa_required) toast("Two-factor sign-in is not on yet.", "warn"); else { render(); updateBell(); } } }),
+    h("button", { class: "btn ghost", type: "button", onclick: signOut }, "Sign out")));
 }
 
 function forcePasswordChange() {
