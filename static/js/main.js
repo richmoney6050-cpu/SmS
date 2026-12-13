@@ -164,17 +164,24 @@ function showLogin() {
   const user = named("username", field("Username", input({ autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true, placeholder: "e.g. johnmensah01" }), { required: true }));
   const pw = passwordField("Password", "password", { autocomplete: "current-password" });
   const submit = h("button", { class: "btn primary", type: "submit", style: { width: "100%" } }, icon("login"), "Sign in");
+  const codeIn = input({ autocomplete: "one-time-code", inputmode: "text", placeholder: "123456 or a backup code" });
+  const codeBox = field("Authenticator code", codeIn, { hint: "From your authenticator app. You can also use one of your backup codes." });
+  codeBox.style.display = "none";
   const form = h("form", { class: "stack", novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); applyErrors(form, null);
     submit.setAttribute("aria-busy", "true");
     try {
-      const r = await post("/api/auth/login", { username: user.querySelector("input").value, password: pw.input.value });
+      const r = await post("/api/auth/login", { username: user.querySelector("input").value, password: pw.input.value, code: codeIn.value });
       setCsrf(r.csrf); state.user = r.user; state.school = r.school; setTimezone(r.school.timezone);
       location.hash = "";
       await afterSignIn();
-    } catch (err) { applyErrors(form, err); if (!(err instanceof ApiError)) errorToast(err); pw.input.value = ""; }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "mfa_required") { codeBox.style.display = ""; codeIn.focus(); toast(err.message, "info"); return; }
+      applyErrors(form, err); if (!(err instanceof ApiError)) errorToast(err);
+      if (err instanceof ApiError && err.code === "mfa_bad") { codeIn.value = ""; codeIn.focus(); toast(err.message, "warn"); } else pw.input.value = "";
+    }
     finally { submit.removeAttribute("aria-busy"); }
-  } }, user, pw.node, submit,
+  } }, user, pw.node, codeBox, submit,
   h("div", { class: "linkrow" }, h("a", { href: "#/forgot" }, "Forgot password?"), state.registrationOpen === false ? null : h("a", { href: "#/register" }, "Register your school")));
   authLayout("Sign in", "Use the username created for you when you registered (for example johnmensah01).", form);
   user.querySelector("input").focus();
@@ -313,6 +320,37 @@ function changePasswordDialog() {
     } })] });
 }
 
+// ------------------------------------------------------------ two-factor dialog
+async function mfaDialog() {
+  const body = h("div", { class: "stack" }, loading());
+  const m = modal({ title: "Two-factor sign-in", size: "sm", body, actions: [button("Close", { onClick: () => m.close() })] });
+  const draw = async () => {
+    try {
+      const st = await get("/api/auth/mfa");
+      if (st.enabled) {
+        const pw = input({ type: "password", autocomplete: "current-password" }), code = input({ inputmode: "numeric", autocomplete: "one-time-code" });
+        mount(body, notice(`Two-factor sign-in is ON. ${st.backup_left} backup code(s) left.`, "good", "check"),
+          field("Password", pw), field("Current code", code),
+          button("Turn off", { kind: "danger", onClick: async () => { try { await post("/api/auth/mfa/disable", { password: pw.value, code: code.value }); toast("Two-factor sign-in turned off.", "success"); draw(); } catch (e) { errorToast(e); } } }));
+      } else {
+        mount(body, h("p", { class: "small" }, "Adds a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy) to your sign-in. Recommended for administrators and headteachers."),
+          button("Set up", { kind: "primary", onClick: async () => {
+            try {
+              const r = await post("/api/auth/mfa/setup", {});
+              const code = input({ inputmode: "numeric", autocomplete: "one-time-code", placeholder: "6-digit code" });
+              mount(body, h("p", { class: "small" }, "In your authenticator app choose \"Enter a setup key\" and type this key, then enter the code it shows."),
+                h("code", { style: { wordBreak: "break-all", fontSize: "1.05rem" } }, r.secret), h("p", { class: "tiny muted" }, "Account: " + state.user.username), field("Code from the app", code),
+                button("Turn on", { kind: "primary", onClick: async () => {
+                  try { const o = await post("/api/auth/mfa/enable", { code: code.value });
+                    mount(body, notice("Two-factor sign-in is ON. Save these backup codes somewhere safe. Each works once if you lose your phone. They are not shown again.", "warn", "alert"), h("pre", { style: { fontSize: "1.05rem", lineHeight: "1.7" } }, o.backup_codes.join("\n")));
+                  } catch (e) { errorToast(e); } } }));
+            } catch (e) { errorToast(e); } } }));
+      }
+    } catch (e) { mount(body, notice(e.message || "Could not load.", "bad", "alert")); }
+  };
+  draw();
+}
+
 // ------------------------------------------------------------ shell
 async function updateBell() {
   if (!can("command.view")) return;
@@ -359,6 +397,7 @@ function userMenu() {
       act("Restart the tour", "info", runTour),
       act(currentTheme() === "dark" ? "Switch to light mode" : "Switch to dark mode", currentTheme() === "dark" ? "sun" : "moon", toggleTheme),
       act("Change password", "key", changePasswordDialog),
+      act("Two-factor sign-in", "shield", mfaDialog),
       act("Sign out", "logout", signOut));
     wrap.append(menu);
     setTimeout(() => document.addEventListener("click", outside, true), 0);

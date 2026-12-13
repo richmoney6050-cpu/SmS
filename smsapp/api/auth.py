@@ -1,5 +1,6 @@
 """Sign-in, sign-out, password change and the public branding endpoint."""
 import time
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, g, jsonify, request, send_file, session
 
-from .. import mailer, register as register_mod, settings, tenancy
+from .. import mfa, mailer, register as register_mod, settings, tenancy
 from ..audit import audit, log_activity
 from ..db import execute, row, scalar, tx
 from ..security import (
@@ -356,6 +357,25 @@ def login():
             audit("auth.login_failed", "user", user["id"], {"username": username[:60], "locked": bool(locked)})
         raise ApiError(401, "Incorrect username or password.", code="bad_credentials")
 
+    if user["totp_enabled"]:
+        code = str(d.get("code", "")).strip()
+        if not code:
+            raise ApiError(401, "Enter the 6-digit code from your authenticator app.", code="mfa_required")
+        step = mfa.verify(user["totp_secret"], code, user["totp_last_step"])
+        left = None if step else mfa.use_backup(user["mfa_backup"], code)
+        if not step and left is None:
+            with tx():
+                failures = user["failed_logins"] + 1
+                locked = lock_expiry() if failures >= MAX_FAILURES else None
+                execute("UPDATE users SET failed_logins=?, locked_until=? WHERE id=?", (0 if locked else failures, locked, user["id"]))
+                audit("auth.mfa_failed", "user", user["id"], {"username": username[:60]})
+            raise ApiError(401, "That code is not correct, or was already used.", code="mfa_bad")
+        with tx():
+            if step:
+                execute("UPDATE users SET totp_last_step=? WHERE id=?", (step, user["id"]))
+            else:
+                execute("UPDATE users SET mfa_backup=? WHERE id=?", (left, user["id"]))
+                audit("auth.mfa_backup_used", "user", user["id"])
     with tx():
         execute(
             "UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=? WHERE id=?",
@@ -440,3 +460,56 @@ def school_logo():
         raise ApiError(404, "No logo has been uploaded.")
     resp = send_file(path, mimetype="image/png", max_age=300)
     return resp
+
+
+# ------------------------------------------------------------------ two-factor (authenticator app)
+@bp.get("/mfa")
+@require()
+def mfa_status():
+    u = current_user()
+    r = row("SELECT totp_enabled, mfa_backup FROM users WHERE id=?", (u["id"],))
+    return jsonify({"enabled": bool(r["totp_enabled"]), "backup_left": len(json.loads(r["mfa_backup"] or "[]"))})
+
+
+@bp.post("/mfa/setup")
+@require()
+def mfa_setup():
+    u = current_user()
+    secret = mfa.new_secret()
+    with tx():
+        execute("UPDATE users SET totp_secret=?, totp_enabled=0 WHERE id=? AND totp_enabled=0", (secret, u["id"]))
+    r = row("SELECT totp_secret, totp_enabled FROM users WHERE id=?", (u["id"],))
+    if r["totp_enabled"]:
+        raise ApiError(409, "Two-factor sign-in is already on. Turn it off first to set it up again.")
+    return jsonify({"secret": r["totp_secret"], "uri": mfa.uri(r["totp_secret"], u["username"], settings.get("school_name") or "SMS")})
+
+
+@bp.post("/mfa/enable")
+@require()
+def mfa_enable():
+    u = current_user()
+    r = row("SELECT totp_secret, totp_enabled, totp_last_step FROM users WHERE id=?", (u["id"],))
+    if r["totp_enabled"] or not r["totp_secret"]:
+        raise ApiError(409, "Start the setup first.")
+    step = mfa.verify(r["totp_secret"], body().get("code", ""), r["totp_last_step"])
+    if not step:
+        raise ApiError(422, "That code is not correct. Check the time on your phone and try the next code.", fields={"code": "Incorrect code."})
+    codes, stored = mfa.new_backup_codes()
+    with tx():
+        execute("UPDATE users SET totp_enabled=1, totp_last_step=?, mfa_backup=? WHERE id=?", (step, stored, u["id"]))
+        audit("auth.mfa_enabled", "user", u["id"])
+    return jsonify({"backup_codes": codes})
+
+
+@bp.post("/mfa/disable")
+@require()
+def mfa_disable():
+    u = current_user()
+    d = body()
+    r = row("SELECT password_hash, totp_secret, totp_enabled, totp_last_step FROM users WHERE id=?", (u["id"],))
+    if not check_password_hash(r["password_hash"], str(d.get("password", ""))) or not (r["totp_enabled"] and mfa.verify(r["totp_secret"], d.get("code", ""), r["totp_last_step"])):
+        raise ApiError(422, "Enter your password and a current code to turn this off.")
+    with tx():
+        execute("UPDATE users SET totp_enabled=0, totp_secret=NULL, mfa_backup=NULL WHERE id=?", (u["id"],))
+        audit("auth.mfa_disabled", "user", u["id"])
+    return jsonify({"ok": True})

@@ -224,3 +224,34 @@ def test_single_school_mode_closes_registration(admin, school, app, monkeypatch)
     assert me["registration_open"] is False
     r = c.post("/api/auth/register", json={"school_name": "Another School", "full_name": "Someone", "password": "Str0ng!Passw0rd", "confirm_password": "Str0ng!Passw0rd"})
     assert r.status_code in (403, 400) and (r.get_json() or {}).get("code") in ("registration_closed", "csrf", None)
+
+
+def test_totp_two_factor_login(admin, school, app):
+    from smsapp import mfa
+    assert mfa.verify("JBSWY3DPEHPK3PXP", "000000") is None
+    sec = mfa.new_secret()
+    step = int(__import__("time").time() // 30)
+    good = mfa._hotp(sec, step)
+    assert mfa.verify(sec, good) == step
+    assert mfa.verify(sec, good, last_step=step) is None  # a code cannot be reused
+    codes, stored = mfa.new_backup_codes()
+    left = mfa.use_backup(stored, codes[0])
+    assert left is not None and mfa.use_backup(left, codes[0]) is None
+
+    from conftest import ADMIN_PW
+    a = admin
+    setup = a.post("/api/auth/mfa/setup", {}).j
+    code = mfa._hotp(setup["secret"], int(__import__("time").time() // 30))
+    out = a.post("/api/auth/mfa/enable", {"code": code}).j
+    assert len(out["backup_codes"]) == 8
+    from conftest import Api
+    cred = {"username": "sysadmin", "password": ADMIN_PW}
+    c = Api(app)
+    c.get("/api/auth/me")
+    r = c.post("/api/auth/login", cred)
+    assert r.status_code == 401 and r.j["error"]["code"] == "mfa_required"
+    assert c.post("/api/auth/login", {**cred, "code": "123456"}).status_code == 401
+    assert c.post("/api/auth/login", {**cred, "code": out["backup_codes"][0]}).status_code == 200
+    c2 = Api(app)
+    c2.get("/api/auth/me")
+    assert c2.post("/api/auth/login", {**cred, "code": out["backup_codes"][0]}).status_code == 401  # single use
