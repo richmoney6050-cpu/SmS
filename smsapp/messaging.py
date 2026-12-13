@@ -1,4 +1,4 @@
-"""Parent communication: SMS (Arkesel, Hubtel) and WhatsApp Cloud API. Standard library only.
+"""Parent communication: SMS only (Arkesel or Hubtel). Standard library only.
 
 Honesty rules enforced here:
   * nothing is ever marked sent/delivered/read unless the provider's response or report says so;
@@ -21,17 +21,13 @@ from .util import ApiError
 TEMPLATE_DEFAULT = ("Hello {parent_name}, this is {school_name}. {student_name} ({class}) {exam} Result: "
                     "Total: {total}, Average: {average}%, Grade: {grade}, Position: {position}. Thank you.")
 PLACEHOLDERS = ["parent_name", "school_name", "student_name", "class", "exam", "total", "average", "grade", "position"]
-GRAPH = "https://graph.facebook.com/v20.0"
 
 # key -> (env var overriding it, is_secret)
 KEYS = {
     "msg_sms_provider": (None, False), "msg_sms_sender": ("SMS_SENDER_ID", False), "msg_country_code": (None, False),
     "msg_arkesel_key": ("SMS_ARKESEL_API_KEY", True), "msg_hubtel_id": ("SMS_HUBTEL_CLIENT_ID", False),
     "msg_hubtel_secret": ("SMS_HUBTEL_CLIENT_SECRET", True), "msg_hubtel_base": (None, False),
-    "msg_wa_enabled": (None, False), "msg_wa_phone_id": ("WHATSAPP_PHONE_NUMBER_ID", False),
-    "msg_wa_token": ("WHATSAPP_ACCESS_TOKEN", True), "msg_wa_template": ("WHATSAPP_TEMPLATE_NAME", False),
-    "msg_wa_lang": (None, False), "msg_wa_app_secret": ("WHATSAPP_APP_SECRET", True),
-    "msg_wa_verify": (None, True), "msg_webhook_secret": (None, True), "msg_template": (None, False),
+    "msg_webhook_secret": (None, True), "msg_template": (None, False),
 }
 
 
@@ -85,14 +81,6 @@ def webhook_token() -> str:
     return f"{tenancy.require_school()['id']}.{sec}"
 
 
-def whatsapp_verify_token() -> str:
-    v = get("msg_wa_verify")
-    if not v:
-        v = secrets.token_urlsafe(16)
-        settings.put_raw("msg_wa_verify", v)
-    return v
-
-
 def sms_ready() -> tuple[bool, str]:
     p = get("msg_sms_provider")
     if p == "arkesel":
@@ -100,12 +88,6 @@ def sms_ready() -> tuple[bool, str]:
     if p == "hubtel":
         return (bool(get("msg_hubtel_id") and get("msg_hubtel_secret") and get("msg_sms_sender")), "Enter the Hubtel client ID, secret and sender ID in Messaging settings.")
     return False, "No SMS provider is configured. Open Messaging settings and choose Arkesel or Hubtel."
-
-
-def whatsapp_ready() -> tuple[bool, str]:
-    if get("msg_wa_enabled") != "1":
-        return False, "WhatsApp is not enabled. Open Messaging settings."
-    return (bool(get("msg_wa_phone_id") and get("msg_wa_token")), "Enter the WhatsApp Phone Number ID and access token in Messaging settings.")
 
 
 # ------------------------------------------------------------------ text helpers
@@ -208,53 +190,19 @@ def send_sms(to: str, body: str) -> dict:
     raise SendError(f"Hubtel refused the message (HTTP {st}): {txt[:200]}", retryable=st in (0, 429) or st >= 500)
 
 
-def send_whatsapp(to: str, body: str) -> dict:
-    ok, why = whatsapp_ready()
-    if not ok:
-        raise SendError(why, retryable=False)
-    tpl = get("msg_wa_template")
-    if tpl:
-        flat = re.sub(r"\s*[\r\n\t]+\s*", " | ", body)
-        flat = re.sub(r" {4,}", "   ", flat)
-        payload = {"messaging_product": "whatsapp", "to": to, "type": "template",
-                   "template": {"name": tpl, "language": {"code": get("msg_wa_lang") or "en"},
-                                "components": [{"type": "body", "parameters": [{"type": "text", "text": flat}]}]}}
-    else:
-        payload = {"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"preview_url": False, "body": body}}
-    st, txt = _http("POST", f"{GRAPH}/{get('msg_wa_phone_id')}/messages",
-                    {"Authorization": "Bearer " + get("msg_wa_token"), "Content-Type": "application/json"}, json.dumps(payload).encode())
-    j = _json(txt)
-    msgs = j.get("messages")
-    if st == 200 and msgs:
-        return {"ref": msgs[0].get("id", ""), "raw": txt[:300]}
-    err = (j.get("error") or {}) if isinstance(j, dict) else {}
-    code = err.get("code")
-    raise SendError(f"WhatsApp refused the message (HTTP {st}): {err.get('message') or txt[:200]}",
-                    retryable=st in (0, 429) or st >= 500, invalid=code in (131026, 131021, 1013))
-
-
-def test_connection(channel: str) -> dict:
+def test_connection(channel: str = "sms") -> dict:
     """Check credentials WITHOUT sending a message to a parent."""
-    if channel == "sms":
-        ok, why = sms_ready()
-        if not ok:
-            return {"ok": False, "message": why}
-        if get("msg_sms_provider") == "arkesel":
-            st, txt = _http("GET", "https://sms.arkesel.com/api/v2/clients/balance-details", {"api-key": get("msg_arkesel_key")})
-            j = _json(txt)
-            if st == 200 and str(j.get("status", "")).lower() == "success":
-                bal = (j.get("data") or {}).get("sms_balance")
-                return {"ok": True, "message": "Arkesel accepted the API key." + (f" SMS balance: {bal}." if bal is not None else "")}
-            return {"ok": False, "message": f"Arkesel rejected the key (HTTP {st}). {j.get('message', txt[:150])}"}
-        return {"ok": True, "message": "Hubtel credentials are saved. Hubtel has no free test call; send one real message to confirm.", "unverified": True}
-    ok, why = whatsapp_ready()
+    ok, why = sms_ready()
     if not ok:
         return {"ok": False, "message": why}
-    st, txt = _http("GET", f"{GRAPH}/{get('msg_wa_phone_id')}?fields=display_phone_number,verified_name", {"Authorization": "Bearer " + get("msg_wa_token")})
-    j = _json(txt)
-    if st == 200:
-        return {"ok": True, "message": f"WhatsApp accepted the token for {j.get('verified_name') or j.get('display_phone_number') or 'this number'}."}
-    return {"ok": False, "message": f"WhatsApp rejected the credentials (HTTP {st}): {(j.get('error') or {}).get('message', txt[:150])}"}
+    if get("msg_sms_provider") == "arkesel":
+        st, txt = _http("GET", "https://sms.arkesel.com/api/v2/clients/balance-details", {"api-key": get("msg_arkesel_key")})
+        j = _json(txt)
+        if st == 200 and str(j.get("status", "")).lower() == "success":
+            bal = (j.get("data") or {}).get("sms_balance")
+            return {"ok": True, "message": "Arkesel accepted the API key." + (f" SMS balance: {bal}." if bal is not None else "")}
+        return {"ok": False, "message": f"Arkesel rejected the key (HTTP {st}). {j.get('message', txt[:150])}"}
+    return {"ok": True, "message": "Hubtel credentials are saved. Hubtel has no free test call; send one real message to confirm.", "unverified": True}
 
 
 # ------------------------------------------------------------------ delivery reports
@@ -271,11 +219,3 @@ def map_status(provider: str, raw: str) -> str | None:
     if r in ("sent", "submitted", "accepted"):
         return "sent"
     return None
-
-
-def verify_whatsapp_signature(raw: bytes, header: str) -> bool:
-    secret = get("msg_wa_app_secret")
-    if not secret:
-        return False
-    want = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(want, header or "")

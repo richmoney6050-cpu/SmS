@@ -1,4 +1,4 @@
-// Parent communication: send published results by SMS / WhatsApp, message history, provider settings.
+// Parent communication: send published results to parents by SMS, message history, SMS provider settings.
 // Statuses shown here come from the server and, ultimately, from the provider. Nothing is shown as sent or delivered unless confirmed.
 import { get, post, put } from "../lib/api.js";
 import { badge, button, card, confirmDialog, dataTable, debounce, empty, errorToast, field, fmtDateTime, h, input, load, mount, notice, pageHead, select, tabs, textarea, toast } from "../lib/ui.js";
@@ -29,7 +29,6 @@ async function sendTab(ctx, root) {
   mount(root, bar, out);
   const warn = [];
   if (!st.sms.ready) warn.push(`SMS is not ready: ${st.sms.problem}`);
-  if (!st.whatsapp.ready) warn.push(`WhatsApp is not ready: ${st.whatsapp.problem}`);
 
   async function draw() {
     if (!examSel.value || !classSel.value) return mount(out, empty("Choose an examination and a class", "The students, their parents and results will be listed here.", "exam"));
@@ -53,7 +52,6 @@ async function sendTab(ctx, root) {
     const sel = new Map(); // student_id -> {on, guardian}
     data.students.forEach((s) => sel.set(s.student_id, { on: !!s.guardians.length && s.ready, guardian: "primary" }));
     const smsCb = h("input", { type: "checkbox", id: "ch-sms", checked: st.sms.ready, disabled: !st.sms.ready });
-    const waCb = h("input", { type: "checkbox", id: "ch-wa", disabled: !st.whatsapp.ready });
     const resend = h("input", { type: "checkbox", id: "resend" });
     const meter = h("div", { class: "small muted" }), previewBox = h("div", { class: "notice" });
     const progress = h("div"), bar2 = h("div", { class: "progress" }, h("span", { style: { width: "0%" } }));
@@ -69,7 +67,7 @@ async function sendTab(ctx, root) {
     const first = data.students[0];
     if (first) { previewBox.textContent = first.preview; meter.textContent = `${first.sms.length} characters, ${first.sms.parts} SMS part${first.sms.parts > 1 ? "s" : ""} (${first.sms.encoding})`; }
 
-    const stat = (s) => (s.messages.length ? h("span", { class: "row", style: { gap: "4px", flexWrap: "wrap" } }, s.messages.map((m) => h("span", { title: m.error || "" }, `${m.channel === "sms" ? "SMS" : "WA"}: `, sBadge(m.status)))) : h("span", { class: "muted" }, "Not sent"));
+    const stat = (s) => (s.messages.length ? h("span", { class: "row", style: { gap: "4px", flexWrap: "wrap" } }, s.messages.map((m) => h("span", { title: m.error || "" }, "SMS: ", sBadge(m.status)))) : h("span", { class: "muted" }, "Not sent"));
     const rows = data.students.map((s) => {
       const cb = h("input", { type: "checkbox", checked: sel.get(s.student_id).on, disabled: !s.ready, "aria-label": `Select ${s.student_name}`, onchange: () => { sel.get(s.student_id).on = cb.checked; count(); } });
       const gsel = s.guardians.length > 1 ? select([["primary", "Primary guardian"], ["all", "All guardians"], ...s.guardians.map((g) => [g.id, `${g.name} (${g.relationship})`])], "primary", { "aria-label": "Guardian", onchange: (e) => { sel.get(s.student_id).guardian = e.target.value; } }) : null;
@@ -86,14 +84,14 @@ async function sendTab(ctx, root) {
       { key: "st", label: "Status", sortable: false, render: (s) => (s.ready ? stat(s) : badge("Marks incomplete", "warn")) }] });
 
     const sendBtn = button("Send", { kind: "primary", ico: "send", onClick: async () => {
-      const channels = [smsCb.checked ? "sms" : null, waCb.checked ? "whatsapp" : null].filter(Boolean);
+      const channels = smsCb.checked ? ["sms"] : [];
       const items = data.students.filter((s) => sel.get(s.student_id).on).map((s) => {
         const g = sel.get(s.student_id).guardian;
         return { student_id: s.student_id, guardian_ids: g === "primary" ? [] : g === "all" ? s.guardians.map((x) => x.id) : [Number(g)] };
       });
-      if (!channels.length) return toast("Choose SMS, WhatsApp or both.", "warn");
+      if (!channels.length) return toast("Tick \"Send by SMS\" first.", "warn");
       if (!items.length) return toast("Select at least one student.", "warn");
-      if (!(await confirmDialog({ title: "Send results to parents?", message: `${items.length} student(s) by ${channels.map((c) => (c === "sms" ? "SMS" : "WhatsApp")).join(" and ")}. This sends real messages and cannot be undone. Students already sent to are skipped unless you tick Resend.`, confirmText: "Send now" }))) return;
+      if (!(await confirmDialog({ title: "Send results to parents?", message: `${items.length} student(s) by SMS. This sends real messages and cannot be undone. Students already sent to are skipped unless you tick Resend.`, confirmText: "Send now" }))) return;
       try {
         const q = await post("/api/messaging/results/queue", { exam_id: Number(examSel.value), class_id: Number(classSel.value), channels, items, template: tpl.value, resend: resend.checked });
         progress.style.display = "";
@@ -115,7 +113,7 @@ async function sendTab(ctx, root) {
       warn.length ? notice(warn.join(" "), "warn", "alert") : null,
       card("Message", h("div", { class: "stack" }, field("Template (editable)", tpl, { hint: "Placeholders: {parent_name} {school_name} {student_name} {class} {exam} {total} {average} {grade} {position}" }),
         h("div", null, h("div", { class: "small muted" }, "Preview for the first selected student:"), previewBox, meter),
-        h("div", { class: "row", style: { gap: "18px", flexWrap: "wrap" } }, h("label", { class: "row", style: { gap: "6px" } }, smsCb, "SMS"), h("label", { class: "row", style: { gap: "6px" } }, waCb, "WhatsApp"), h("label", { class: "row small", style: { gap: "6px" } }, resend, "Resend to students already messaged")),
+        h("div", { class: "row", style: { gap: "18px", flexWrap: "wrap" } }, h("label", { class: "row", style: { gap: "6px" } }, smsCb, "Send by SMS"), h("label", { class: "row small", style: { gap: "6px" } }, resend, "Resend to students already messaged")),
         button("Save as the default template", { sm: true, onClick: async () => { try { await put("/api/messaging/settings", { msg_template: tpl.value }); toast("Template saved.", "success"); } catch (e) { errorToast(e); } } }))),
       card(`${data.exam} | ${data.class}`, h("div", { class: "stack" }, table, h("div", { class: "row", style: { padding: "0 18px 18px" } }, sendBtn)), { flush: true }),
       progress);
@@ -126,27 +124,25 @@ async function sendTab(ctx, root) {
 // ------------------------------------------------------------------ history
 async function historyTab(ctx, root) {
   let page = 1;
-  const channel = select([["", "SMS and WhatsApp"], ["sms", "SMS"], ["whatsapp", "WhatsApp"]], "");
   const status = select([["", "Any status"], ...Object.entries(LABEL)], "");
   const q = input({ type: "search", placeholder: "Student, guardian or phone", "aria-label": "Search messages" });
   const out = h("div");
-  const bar = h("div", { class: "toolbar" }, field("Channel", channel), field("Status", status), field("Search", q));
+  const bar = h("div", { class: "toolbar" }, field("Status", status), field("Search", q));
   mount(root, bar, out);
   const draw = () => load(out, async () => {
-    const r = await get("/api/messaging/messages", { channel: channel.value, status: status.value, q: q.value, page });
+    const r = await get("/api/messaging/messages", { status: status.value, q: q.value, page });
     const pages = Math.max(1, Math.ceil(r.total / r.per_page));
     return card(`${r.total} message(s)`, h("div", { class: "stack" }, dataTable({ rows: r.items, empty: empty("No messages yet", "Messages sent to parents are recorded here.", "send"), columns: [
       { key: "created_at", label: "When", render: (m) => fmtDateTime(m.created_at) },
       { key: "student_name", label: "Student", render: (m) => h("div", null, h("b", null, m.student_name), h("div", { class: "tiny muted" }, `${m.class_name} | ${m.exam_name}`)) },
       { key: "guardian_name", label: "Parent", render: (m) => h("div", null, m.guardian_name || "-", h("div", { class: "tiny muted" }, m.to_phone || "")) },
-      { key: "channel", label: "Channel", render: (m) => (m.channel === "sms" ? "SMS" : "WhatsApp") },
       { key: "status", label: "Status", render: (m) => h("div", null, sBadge(m.status), m.error ? h("div", { class: "tiny", style: { color: "var(--bad)" } }, m.error) : null, m.provider_ref ? h("div", { class: "tiny muted" }, "Ref " + m.provider_ref) : null) },
       { key: "body", label: "Message", sortable: false, render: (m) => h("span", { class: "small" }, m.body) },
       { key: "act", label: "", sortable: false, render: (m) => (["failed", "invalid_number"].includes(m.status) ? button("Retry", { sm: true, ico: "refresh", onClick: async () => {
         try { await post(`/api/messaging/messages/${m.id}/retry`, {}); await post("/api/messaging/process", { limit: 1 }); toast("Retried. Check the new status.", "success"); draw(); } catch (e) { errorToast(e); } } }) : null) }] }),
       h("div", { class: "row between" }, button("Previous", { sm: true, disabled: page <= 1, onClick: () => { page--; draw(); } }), h("span", { class: "small muted" }, `Page ${page} of ${pages}`), button("Next", { sm: true, disabled: page >= pages, onClick: () => { page++; draw(); } }))), { flush: true });
   });
-  [channel, status].forEach((c) => c.addEventListener("change", () => { page = 1; draw(); }));
+  status.addEventListener("change", () => { page = 1; draw(); });
   q.addEventListener("input", debounce(() => { page = 1; draw(); }, 350));
   draw();
 }
@@ -157,11 +153,8 @@ async function settingsTab(ctx, root) {
     const c = await get("/api/messaging/settings");
     const f = (k, label, opts = {}) => { const i = input({ value: c[k].value || "", type: opts.secret ? "password" : "text", placeholder: opts.secret && c[k].set ? "Saved (leave blank to keep)" : (opts.ph || ""), autocomplete: "off" }); i.dataset.key = k; if (c[k].from_env) { i.disabled = true; i.value = ""; i.placeholder = "Set by server environment variable"; } return { i, node: field(label, i, { hint: opts.hint }) }; };
     const prov = select([["", "None (not configured)"], ["arkesel", "Arkesel"], ["hubtel", "Hubtel"]], c.msg_sms_provider.value || ""); prov.dataset.key = "msg_sms_provider";
-    const wa = select([["0", "Off"], ["1", "On"]], c.msg_wa_enabled.value === "1" ? "1" : "0"); wa.dataset.key = "msg_wa_enabled";
     const fields = [f("msg_sms_sender", "Sender ID", { hint: "As registered with your SMS provider (max 11 characters for most networks)." }), f("msg_country_code", "Default country code", { ph: "233" }),
-      f("msg_arkesel_key", "Arkesel API key", { secret: true }), f("msg_hubtel_id", "Hubtel client ID"), f("msg_hubtel_secret", "Hubtel client secret", { secret: true }),
-      f("msg_wa_phone_id", "WhatsApp Phone Number ID"), f("msg_wa_token", "WhatsApp access token", { secret: true }), f("msg_wa_template", "WhatsApp template name (optional)", { hint: "Needed to message parents outside WhatsApp's 24-hour window. The approved template must have ONE body variable, {{1}}, which receives the whole message." }),
-      f("msg_wa_app_secret", "WhatsApp app secret", { secret: true, hint: "Used to verify delivery callbacks from Meta." })];
+      f("msg_arkesel_key", "Arkesel API key", { secret: true }), f("msg_hubtel_id", "Hubtel client ID"), f("msg_hubtel_secret", "Hubtel client secret", { secret: true })];
     const tpl = textarea({ rows: 4, value: c.msg_template.value });
     tpl.dataset.key = "msg_template";
     const origin = location.origin;
@@ -170,12 +163,10 @@ async function settingsTab(ctx, root) {
       root.querySelectorAll("[data-key]").forEach((el) => { if (!el.disabled) body[el.dataset.key] = el.value; });
       try { await put("/api/messaging/settings", body); toast("Settings saved.", "success"); settingsTab(ctx, root); } catch (e) { errorToast(e); }
     } });
-    const test = (ch) => button(`Test ${ch === "sms" ? "SMS" : "WhatsApp"} connection`, { sm: true, onClick: async () => { try { const r = await post("/api/messaging/test", { channel: ch }); toast(r.message, r.ok ? "success" : "warn", 9000); } catch (e) { errorToast(e); } } });
+    const test = () => button("Test SMS connection", { sm: true, onClick: async () => { try { const r = await post("/api/messaging/test", {}); toast(r.message, r.ok ? "success" : "warn", 9000); } catch (e) { errorToast(e); } } });
     return h("div", { class: "stack" },
       notice("Save first, then test. API keys stay on the server and are never shown again. Messages are only marked sent or delivered when the provider confirms it.", "", "info"),
-      card("SMS provider", h("div", { class: "stack" }, field("Provider", prov), ...fields.slice(0, 5).map((x) => x.node), test("sms"))),
-      card("WhatsApp Business (Cloud API)", h("div", { class: "stack" }, field("WhatsApp sending", wa), ...fields.slice(5).map((x) => x.node), test("whatsapp"),
-        h("p", { class: "small muted" }, "Callback URL for Meta's webhook: ", h("code", null, origin + c.webhook_path), ". Verify token: ", h("code", null, c.whatsapp_verify_token), "."))),
+      card("SMS provider", h("div", { class: "stack" }, field("Provider", prov), ...fields.map((x) => x.node), test())),
       card("Delivery reports for SMS", h("p", { class: "small" }, "Give your SMS provider this callback URL so delivery reports reach the system: ", h("code", null, origin + c.webhook_path), ". Until a report arrives, SMS stay at \"Sent\".")),
       card("Default message", h("div", { class: "stack" }, field("Template", tpl, { hint: "Placeholders: {parent_name} {school_name} {student_name} {class} {exam} {total} {average} {grade} {position}" }))),
       h("div", null, save));

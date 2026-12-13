@@ -19,14 +19,14 @@ const ctx = {
 
 // ------------------------------------------------------------ theme
 const currentTheme = () => (isDark() ? "dark" : "light");
-// Quick light/dark switch in the top bar. The colour theme the user picked is kept; only the mode changes.
+// Light/dark switch (top bar and profile menu). Saved on this device and on the account.
 async function toggleTheme() {
   const p = getPrefs();
   p.mode = isDark() ? "light" : "dark";
   applyPrefs(p); saveLocal(p);
   if (state.user) { state.user.ui_prefs = p; put("/api/auth/preferences", p).catch(() => {}); render(); } else showAuth();
 }
-// After sign-in the account's saved appearance wins over whatever this browser last used.
+// After sign-in the account's saved light/dark choice wins over whatever this browser last used.
 function applySavedAppearance() {
   const p = state.user?.ui_prefs;
   if (p) { applyPrefs(p); saveLocal(p); }
@@ -53,7 +53,6 @@ const ROUTES = {
   announcements: { label: "Announcements", icon: "bell", load: () => import("./pages/announcements.js"), perm: () => true },
   timetable: { label: "Timetable & Calendar", icon: "clock", load: () => import("./pages/timetable.js"), perm: () => true },
   help: { label: "Help & Support", icon: "info", load: () => import("./pages/help.js"), perm: () => true, hidden: true },
-  appearance: { label: "Appearance & Themes", icon: "palette", load: () => import("./pages/appearance.js"), perm: () => true, hidden: true },
   admin: { label: "Administration", icon: "settings", load: () => import("./pages/admin.js"), perm: () => canAny("users.manage", "roles.manage", "assignments.manage", "setup.manage", "grading.manage", "settings.manage", "audit.view", "backups.manage"), hidden: true },
 };
 const parseHash = () => { const p = (location.hash.replace(/^#\/?/, "") || "dashboard").split("?")[0].split("/").filter(Boolean).map(decodeURIComponent); return { name: p[0] || "dashboard", params: p.slice(1) }; };
@@ -380,9 +379,9 @@ function navItems() {
 
 function userMenu() {
   const wrap = h("div", { class: "relative" });
-  let open = false, menu;
-  const close = () => { open = false; menu?.remove(); document.removeEventListener("click", outside, true); };
-  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  let open = false, menu, scrim;
+  const close = () => { open = false; menu?.remove(); scrim?.remove(); document.body.classList.remove("lock-scroll"); btn?.setAttribute("aria-expanded", "false"); document.removeEventListener("click", outside, true); };
+  const outside = (e) => { if (!wrap.contains(e.target) && !e.target.closest?.("#tour-root")) close(); };
   const admin = ROUTES.admin.perm();
   const btn = h("button", { class: "user-btn", "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => {
     if (open) return close();
@@ -399,21 +398,21 @@ function userMenu() {
         can("setup.manage") ? link("School setup", "school", "#/admin/setup") : null,
         can("grading.manage") ? link("Grading scales", "list", "#/admin/grading") : null,
         can("settings.manage") ? link("Settings and branding", "settings", "#/admin/settings") : null,
-        link("Appearance and themes", "palette", "#/admin/appearance"),
         can("audit.view") ? link("Audit log", "shield", "#/admin/audit") : null,
         can("backups.manage") ? link("Backups", "database", "#/admin/backups") : null,
         h("hr")] : null,
-      link("Appearance & themes", "palette", "#/appearance"),
       link("Help & Support", "info", "#/help"),
       act("Restart the tour", "info", runTour),
       act(currentTheme() === "dark" ? "Switch to light mode" : "Switch to dark mode", currentTheme() === "dark" ? "sun" : "moon", toggleTheme),
       act("Change password", "key", changePasswordDialog),
       act("Two-factor sign-in", "shield", mfaDialog),
       act("Sign out", "logout", signOut));
-    wrap.append(menu);
+    scrim = h("div", { class: "menu-scrim", onclick: close });
+    wrap.append(scrim, menu); document.body.classList.add("lock-scroll");
     setTimeout(() => document.addEventListener("click", outside, true), 0);
   } }, h("span", { class: "avatar" }, initials(state.user.full_name)), h("span", { class: "who" }, h("b", null, state.user.full_name.replace(/\(.*?\)/g, "").trim()), h("span", null, state.user.role_label)), icon("chevron"));
   wrap.append(btn);
+  window.__smsMenu = { open: () => { if (!open) btn.click(); }, close };
   return wrap;
 }
 
@@ -472,19 +471,6 @@ function shell() {
   return document.getElementById("view");
 }
 
-/** Super administrators are warned, on every page, when the server keeps its data somewhere a redeploy can erase. */
-let _persist;
-async function persistenceBanner() {
-  if (!can("backups.manage")) return;
-  try { _persist ??= await get("/api/system/status"); } catch { return; }
-  const old = document.getElementById("persist-banner"); old?.remove();
-  if (_persist.risk === "ok" && (!_persist.owner || _persist.last_full_backup)) return;
-  const bad = _persist.risk !== "ok";
-  const msg = bad ? "Data safety warning: " + _persist.problems.join(" ") + " Download a full backup now and fix the hosting setup (see DEPLOY.md)."
-    : "No full-system backup has been made yet. Create one now in Administration > Backups.";
-  const bar = h("div", { id: "persist-banner", class: "notice " + (_persist.risk === "danger" ? "bad" : "warn"), role: "alert", style: { margin: "0 0 12px" } }, h("span", null, msg), " ", h("a", { href: "#/admin/backups" }, "Open Backups"));
-  document.getElementById("view")?.before(bar);
-}
 
 let renderToken = 0;
 async function render() {
@@ -497,7 +483,6 @@ async function render() {
   if (!route.perm()) { mount(view, h("div", { class: "empty" }, h("div", { class: "ico" }, icon("shield")), h("h3", null, "You do not have access to this page"), h("p", null, "Ask an administrator if you need it."), h("a", { class: "btn primary", href: "#/dashboard" }, "Go to dashboard"))); return; }
   const token = ++renderToken;
   mount(view, loading());
-  persistenceBanner();
   try {
     const mod = await route.load();
     if (token !== renderToken) return;

@@ -1,4 +1,4 @@
-"""Guardians, result publication and sending results to parents by SMS / WhatsApp."""
+"""Guardians, result publication and sending results to parents by SMS."""
 import json
 
 from flask import Blueprint, current_app, jsonify, request
@@ -15,13 +15,12 @@ RANK = {"pending": 0, "sending": 1, "failed": 1, "sent": 2, "delivered": 3, "rea
 
 # ------------------------------------------------------------------ guardians
 def _guardian_dict(g):
-    return {k: g[k] for k in ("id", "student_id", "full_name", "relationship", "phone", "whatsapp_phone", "email", "is_primary", "is_emergency", "can_receive_results")}
+    return {k: g[k] for k in ("id", "student_id", "full_name", "relationship", "phone", "email", "is_primary", "is_emergency", "can_receive_results")}
 
 
 def _guardian_fields(d, current=None):
     v = (V(d).str("full_name", "Name", min_len=2, max_len=120).str("relationship", "Relationship", required=False, max_len=40)
          .str("phone", "Phone number", required=False, max_len=40, pattern=r"[0-9+()\s.-]{5,40}", pattern_msg="Enter a valid phone number.")
-         .str("whatsapp_phone", "WhatsApp number", required=False, max_len=40, pattern=r"[0-9+()\s.-]{5,40}", pattern_msg="Enter a valid phone number.")
          .str("email", "Email", required=False, max_len=160, pattern=r"[^@\s]+@[^@\s]+\.[^@\s]+", pattern_msg="Enter a valid email address.")
          .bool("is_primary").bool("is_emergency").bool("can_receive_results"))
     data = v.done()
@@ -30,7 +29,7 @@ def _guardian_fields(d, current=None):
     for k, default in (("is_emergency", 0), ("can_receive_results", 1)):
         if k not in d:
             data[k] = bool(current[k]) if current else bool(default)
-    for k in ("phone", "whatsapp_phone", "email"):
+    for k in ("phone", "email"):
         data[k] = data.get(k) or ""
     return data
 
@@ -67,8 +66,8 @@ def add_guardian(sid):
         if data["is_primary"] or not has_primary:
             execute("UPDATE guardians SET is_primary=0 WHERE student_id=?", (sid,))
             data["is_primary"] = True
-        gid = insert("INSERT INTO guardians(student_id, full_name, relationship, phone, whatsapp_phone, email, is_primary, is_emergency, can_receive_results) "
-                     "VALUES (?,?,?,?,?,?,?,?,?)", (sid, data["full_name"], data["relationship"], data["phone"], data["whatsapp_phone"], data["email"],
+        gid = insert("INSERT INTO guardians(student_id, full_name, relationship, phone, email, is_primary, is_emergency, can_receive_results) "
+                     "VALUES (?,?,?,?,?,?,?,?)", (sid, data["full_name"], data["relationship"], data["phone"], data["email"],
                                                       int(data["is_primary"]), int(data["is_emergency"]), int(data["can_receive_results"])))
         _sync_primary_to_student(sid)
         audit("guardian.create", "student", sid, {"guardian": data["full_name"]})
@@ -88,8 +87,8 @@ def edit_guardian(gid):
             execute("UPDATE guardians SET is_primary=0 WHERE student_id=?", (g["student_id"],))
         elif g["is_primary"]:
             data["is_primary"] = True  # the primary guardian stays primary until another is chosen
-        execute("UPDATE guardians SET full_name=?, relationship=?, phone=?, whatsapp_phone=?, email=?, is_primary=?, is_emergency=?, can_receive_results=?, updated_at=? WHERE id=?",
-                (data["full_name"], data["relationship"], data["phone"], data["whatsapp_phone"], data["email"], int(data["is_primary"]), int(data["is_emergency"]),
+        execute("UPDATE guardians SET full_name=?, relationship=?, phone=?, email=?, is_primary=?, is_emergency=?, can_receive_results=?, updated_at=? WHERE id=?",
+                (data["full_name"], data["relationship"], data["phone"], data["email"], int(data["is_primary"]), int(data["is_emergency"]),
                  int(data["can_receive_results"]), utcnow_iso(), gid))
         _sync_primary_to_student(g["student_id"])
         audit("guardian.update", "student", g["student_id"], {"guardian": data["full_name"]})
@@ -166,9 +165,7 @@ def unpublish(eid):
 @require("messaging.send", "messaging.manage", any_of=True)
 def status():
     sms_ok, sms_why = M.sms_ready()
-    wa_ok, wa_why = M.whatsapp_ready()
     return jsonify({"sms": {"ready": sms_ok, "provider": M.get("msg_sms_provider"), "problem": None if sms_ok else sms_why},
-                    "whatsapp": {"ready": wa_ok, "problem": None if wa_ok else wa_why},
                     "template": M.get("msg_template") or M.TEMPLATE_DEFAULT, "placeholders": M.PLACEHOLDERS})
 
 
@@ -177,7 +174,6 @@ def status():
 def get_settings():
     cfg = M.public_config()
     cfg["webhook_path"] = f"/api/messaging/webhook/{cfg.pop('webhook_token')}"
-    cfg["whatsapp_verify_token"] = M.whatsapp_verify_token()
     return jsonify(cfg)
 
 
@@ -193,10 +189,7 @@ def put_settings():
 @bp.post("/messaging/test")
 @require("messaging.manage")
 def test_conn():
-    ch = body().get("channel")
-    if ch not in ("sms", "whatsapp"):
-        raise ApiError(422, "Choose sms or whatsapp.")
-    return jsonify(M.test_connection(ch))
+    return jsonify(M.test_connection("sms"))
 
 
 # ------------------------------------------------------------------ result preview
@@ -217,8 +210,8 @@ def _result_rows(eid, cid):
     for (c, sid), o in ov.items():
         guardians = []
         for g in rows("SELECT * FROM guardians WHERE student_id=? ORDER BY is_primary DESC, id", (sid,)):
-            guardians.append({"id": g["id"], "name": g["full_name"], "relationship": g["relationship"], "phone": g["phone"], "whatsapp_phone": g["whatsapp_phone"],
-                              "sms_to": M.normalize_phone(g["phone"], cc), "wa_to": M.normalize_phone(g["whatsapp_phone"] or g["phone"], cc),
+            guardians.append({"id": g["id"], "name": g["full_name"], "relationship": g["relationship"], "phone": g["phone"],
+                              "sms_to": M.normalize_phone(g["phone"], cc),
                               "is_primary": bool(g["is_primary"]), "can_receive": bool(g["can_receive_results"])})
         msgs = rows("SELECT guardian_id, channel, status, error FROM messages WHERE examination_id=? AND student_id=?", (eid, sid))
         out.append({"student_id": sid, "student_name": names.get(sid, ("", ""))[0], "admission_no": names.get(sid, ("", ""))[1], "class_name": cls["name"],
@@ -251,7 +244,7 @@ def preview():
         r["preview"] = M.render(template, _ctx(exam, cls, r, g["name"] if g else ""))
         r["sms"] = M.sms_parts(r["preview"])
     return jsonify({"exam": exam["name"], "class": cls["name"], "students": data, "template": template,
-                    "sms_ready": M.sms_ready()[0], "whatsapp_ready": M.whatsapp_ready()[0]})
+                    "sms_ready": M.sms_ready()[0]})
 
 
 # ------------------------------------------------------------------ queue, send, retry
@@ -261,12 +254,10 @@ def queue():
     u = current_user()
     d = body()
     eid, cid = int(d.get("exam_id") or 0), require_class(u, d.get("class_id"))
-    channels = [c for c in (d.get("channels") or []) if c in ("sms", "whatsapp")]
-    if not channels:
-        raise ApiError(422, "Choose SMS, WhatsApp or both.")
-    for ch, (ok, why) in (("sms", M.sms_ready()), ("whatsapp", M.whatsapp_ready())):
-        if ch in channels and not ok:
-            raise ApiError(422, f"{'SMS' if ch == 'sms' else 'WhatsApp'} is not configured, so nothing was sent. {why}", code="not_configured")
+    channels = ["sms"]
+    ok, why = M.sms_ready()
+    if not ok:
+        raise ApiError(422, f"SMS is not configured, so nothing was sent. {why}", code="not_configured")
     template = str(d.get("template") or M.get("msg_template") or M.TEMPLATE_DEFAULT)
     if len(template) > 1000:
         raise ApiError(422, "The message template is too long.")
@@ -292,8 +283,8 @@ def queue():
             for g in gs:
                 text = M.render(template, _ctx(exam, cls, r, g["name"]))
                 for ch in channels:
-                    to = g["sms_to"] if ch == "sms" else g["wa_to"]
-                    if not (g["phone"] or g["whatsapp_phone"]):
+                    to = g["sms_to"]
+                    if not g["phone"]:
                         st, err = "missing_contact", "This guardian has no phone number."
                     elif not g["can_receive"]:
                         skipped += 1
@@ -326,7 +317,7 @@ def _upsert(eid, r, g, exam, cls, ch, to, text, status, err, u, resend) -> int:
 
 
 def _provider_name(ch):
-    return "whatsapp-cloud" if ch == "whatsapp" else (M.get("msg_sms_provider") or "")
+    return M.get("msg_sms_provider") or ""
 
 
 @bp.post("/messaging/process")
@@ -350,7 +341,7 @@ def process():
             continue
         m = row("SELECT * FROM messages WHERE id=?", (mid,))
         try:
-            res = M.send_whatsapp(m["to_phone"], m["body"]) if m["channel"] == "whatsapp" else M.send_sms(m["to_phone"], m["body"])
+            res = M.send_sms(m["to_phone"], m["body"])
             with tx():
                 execute("UPDATE messages SET status='sent', provider=?, provider_ref=?, sent_at=?, error=NULL, updated_at=? WHERE id=?",
                         (_provider_name(m["channel"]), res["ref"] or None, utcnow_iso(), utcnow_iso(), mid))
@@ -380,9 +371,9 @@ def retry(mid):
     # Re-read the guardian's current number (the usual fix for an invalid number).
     to = m["to_phone"]
     if m["guardian_id"]:
-        g = row("SELECT phone, whatsapp_phone FROM guardians WHERE id=?", (m["guardian_id"],))
+        g = row("SELECT phone FROM guardians WHERE id=?", (m["guardian_id"],))
         if g:
-            to = M.normalize_phone((g["whatsapp_phone"] or g["phone"]) if m["channel"] == "whatsapp" else g["phone"]) or ""
+            to = M.normalize_phone(g["phone"]) or ""
     if not to:
         raise ApiError(422, "This guardian still has no valid phone number. Correct it in the student's profile first.")
     with tx():
@@ -447,42 +438,20 @@ def _apply(provider_ref: str, new: str, error: str | None = None) -> bool:
     return True
 
 
-@bp.get("/messaging/webhook/<token>")
-def webhook_verify(token):
-    """WhatsApp subscription handshake."""
-    _bind_school(token)
-    if request.args.get("hub.mode") == "subscribe" and request.args.get("hub.verify_token") == M.whatsapp_verify_token():
-        return current_app.response_class(request.args.get("hub.challenge", ""), mimetype="text/plain")
-    raise ApiError(403, "Verification failed.")
-
-
 @bp.post("/messaging/webhook/<token>")
 def webhook_receive(token):
     _bind_school(token)
     raw = request.get_data()
     payload = request.get_json(silent=True) or request.form.to_dict() or {}
     updated = 0
-    if isinstance(payload, dict) and "entry" in payload:  # WhatsApp Cloud API
-        if not M.verify_whatsapp_signature(raw, request.headers.get("X-Hub-Signature-256", "")):
-            raise ApiError(403, "Bad signature. Set the WhatsApp app secret in Messaging settings.")
-        for ent in payload.get("entry", []):
-            for ch in ent.get("changes", []):
-                for st in (ch.get("value") or {}).get("statuses", []) or []:
-                    err = None
-                    if st.get("status") == "failed":
-                        e = (st.get("errors") or [{}])[0]
-                        err = f"{e.get('title') or e.get('message') or 'Delivery failed'} (code {e.get('code')})"
-                    new = M.map_status("whatsapp", st.get("status", ""))
-                    if new and _apply(st.get("id", ""), new, err):
-                        updated += 1
-    else:  # SMS delivery report (Arkesel / Hubtel): field names differ, so accept the common ones
-        items = payload if isinstance(payload, list) else (payload.get("data") if isinstance(payload.get("data"), list) else [payload])
-        for it in items:
-            if not isinstance(it, dict):
-                continue
-            ref = next((str(it[k]) for k in ("id", "message_id", "messageId", "MessageId", "sms_id", "uuid") if it.get(k)), "")
-            raw_status = next((str(it[k]) for k in ("status", "Status", "delivery_status", "state") if it.get(k)), "")
-            new = M.map_status("sms", raw_status)
-            if ref and new and _apply(ref, new, it.get("reason") or it.get("description") or raw_status):
-                updated += 1
+    # SMS delivery report (Arkesel / Hubtel): field names differ, so accept the common ones
+    items = payload if isinstance(payload, list) else (payload.get("data") if isinstance(payload.get("data"), list) else [payload])
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        ref = next((str(it[k]) for k in ("id", "message_id", "messageId", "MessageId", "sms_id", "uuid") if it.get(k)), "")
+        raw_status = next((str(it[k]) for k in ("status", "Status", "delivery_status", "state") if it.get(k)), "")
+        new = M.map_status("sms", raw_status)
+        if ref and new and _apply(ref, new, it.get("reason") or it.get("description") or raw_status):
+            updated += 1
     return jsonify({"ok": True, "updated": updated})

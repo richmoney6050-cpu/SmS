@@ -98,8 +98,8 @@ seconds where old and new containers both run; avoid editing data during a deplo
 ## Single-school mode
 Set `SMS_SINGLE_SCHOOL=1` to run this as one school's system. The first school can still be created; after that the Register/Create Account pages are hidden and `/api/auth/register` is refused. Existing schools and data are not touched.
 
-## Sending results to parents (SMS / WhatsApp)
-Nothing is sent until you configure a provider under Parent Messaging > Settings (or by environment variables). You need: an Arkesel API key or Hubtel client ID/secret plus an approved sender ID; for WhatsApp, a Cloud API Phone Number ID, access token, an approved template (one body variable) and the app secret, with the callback URL shown in Settings registered in Meta. Use the Test buttons first. Delivery is only shown as Delivered/Read when the provider reports it.
+## Sending results to parents (SMS)
+Nothing is sent until you configure an SMS provider under Parent Messaging > Settings (or by environment variables). You need an Arkesel API key or Hubtel client ID/secret, plus a registered sender ID. Use the Test button first. Delivery is only shown as Delivered when the provider reports it (give the provider the callback URL shown in Settings).
 
 ## Requiring two-factor sign-in
 Set `SMS_REQUIRE_MFA=1` and every account that can manage users, roles, settings or backups must turn on authenticator-app sign-in before using anything else (the server blocks all other requests until they do). Tell your administrators first, and make sure at least one of them has saved their backup codes, because there is no email-based bypass.

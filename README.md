@@ -77,15 +77,12 @@ An administrator-only module (menu item **Fees & Dues Management**, API under `/
 - **Statuses** (Fully Paid, Partially Paid, Unpaid, Overpaid) are calculated from the records whenever anything changes. A payment is not verified against Mobile Money or the bank: the administrator records it manually.
 - **Database (migration 005, additive only):** `fee_categories`, `fee_structures`, `fee_dues`, `student_charges`, `payments`, `payment_allocations`, `receipts`, `payment_reversals`, `fee_adjustments`, `student_credits`, `fee_audit_logs`, `fee_counters` and the view `v_charges`. Existing tables and data are untouched.
 
-## Appearance & themes
+## Design system (light and dark)
 
-Every user can open **Appearance & themes** (user menu, or Settings > Appearance for admins) to pick one of 21 colour themes
-(Blue, Red, Yellow, Black, White, Green, Orange, Purple, Pink, Cyan, Teal, Midnight, Sunset, Ocean, Neon, Gradient, Lavender, Forest, Rose,
-Rainbow and Custom), choose Light / Dark / System default, switch on **Rainbow mode**, or build a custom theme from four colours.
-Choices preview live across the whole site and are saved with **Apply**; **Reset** returns to the default.
+One fixed palette (Midnight Navy `#101828`, Electric Indigo `#635BFF`, Deep Indigo `#4338CA`, Fresh Teal `#19C6B4`, Golden Amber `#FFB547`, Coral `#F16B86`, plus Cloud White / Soft Grey / Slate / Charcoal neutrals) defined as CSS variables in `static/css/design.css`.
+Users switch between light and dark (top bar or profile menu); the choice is saved on the account (`users.ui_prefs`, `{"mode": ...}`) and on the device.
 
-- Design tokens (CSS variables) are generated in `static/js/lib/themes.js`; text colours are auto-adjusted to meet WCAG AA contrast (4.5:1) for any theme, including custom colours. `node tests/js/audit.mjs` verifies every theme in light and dark.
-- Preferences are stored per user in `users.ui_prefs` (migration 004) via `PUT /api/auth/preferences`, and cached in `localStorage` so login pages and first paint use the last look.
+- `node tests/js/audit.mjs` checks the text/background contrast of every token pair in both modes.
 - Server-generated PDFs keep their fixed, print-safe colours.
 
 ## Configuration

@@ -1,6 +1,4 @@
 """Parent communication: guardians, publishing, queueing, honest statuses, retry, webhooks. Providers are mocked at the HTTP layer."""
-import hashlib
-import hmac
 import json
 
 import pytest
@@ -50,7 +48,6 @@ def _configure(admin, provider="arkesel"):
         body["msg_arkesel_key"] = "key-123456789"
     else:
         body.update({"msg_hubtel_id": "cid", "msg_hubtel_secret": "sec-123456789"})
-    body.update({"msg_wa_enabled": "1", "msg_wa_phone_id": "1055", "msg_wa_token": "EAAGtoken123456", "msg_wa_app_secret": "appsecret123"})
     r = admin.put("/api/messaging/settings", body)
     assert r.status_code == 200
     return r.j
@@ -140,39 +137,25 @@ def test_invalid_and_missing_numbers_are_flagged_not_sent(admin, school, monkeyp
     assert calls == []  # unsendable numbers never reach the provider
 
 
-def test_whatsapp_and_webhook_statuses(admin, school, monkeypatch, app):
+def test_webhook_url_is_secret_and_status_never_moves_backwards(admin, school, monkeypatch, app):
     cfg = _configure(admin, "arkesel")
     eid, cid = _publishable(admin, school)
     admin.post(f"/api/exams/{eid}/publish", {"class_id": cid})
-    seen = []
-
-    def fake(method, url, headers, body=None, timeout=20):
-        seen.append((url, headers, json.loads(body)))
-        return 200, json.dumps({"messages": [{"id": f"wamid.{len(seen)}"}]})
-
-    monkeypatch.setattr(M, "_http", fake)
-    admin.post("/api/messaging/results/queue", {"exam_id": eid, "class_id": cid, "channels": ["whatsapp"], "items": _items(school, school["students"][:1])})
+    monkeypatch.setattr(M, "_http", lambda *a, **k: (200, json.dumps({"status": "success", "data": [{"id": "ark-1"}]})))
+    admin.post("/api/messaging/results/queue", {"exam_id": eid, "class_id": cid, "channels": ["sms"], "items": _items(school, school["students"][:1])})
     admin.post("/api/messaging/process", {"exam_id": eid})
-    assert seen[0][0].endswith("/1055/messages") and seen[0][1]["Authorization"] == "Bearer EAAGtoken123456" and seen[0][2]["type"] == "text"
-    path = cfg["webhook_path"]
     c = app.test_client()
-    # verification handshake
-    ok = c.get(path, query_string={"hub.mode": "subscribe", "hub.verify_token": cfg["whatsapp_verify_token"], "hub.challenge": "777"})
-    assert ok.status_code == 200 and ok.get_data(as_text=True) == "777"
-    assert c.get(path, query_string={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "1"}).status_code == 403
-    assert c.get("/api/messaging/webhook/1.not-the-secret").status_code == 404
-    payload = json.dumps({"entry": [{"changes": [{"value": {"statuses": [{"id": "wamid.1", "status": "delivered"}]}}]}]}).encode()
-    # unsigned callbacks are rejected
-    assert c.post(path, data=payload, content_type="application/json").status_code == 403
-    sig = "sha256=" + hmac.new(b"appsecret123", payload, hashlib.sha256).hexdigest()
-    r = c.post(path, data=payload, content_type="application/json", headers={"X-Hub-Signature-256": sig})
-    assert r.status_code == 200 and r.get_json()["updated"] == 1
-    m = admin.get("/api/messaging/messages", exam_id=eid).j["items"][0]
-    assert m["status"] == "delivered" and m["delivered_at"]
-    # a late "sent" report never moves a delivered message backwards
-    p2 = json.dumps({"entry": [{"changes": [{"value": {"statuses": [{"id": "wamid.1", "status": "sent"}]}}]}]}).encode()
-    sig2 = "sha256=" + hmac.new(b"appsecret123", p2, hashlib.sha256).hexdigest()
-    assert c.post(path, data=p2, content_type="application/json", headers={"X-Hub-Signature-256": sig2}).get_json()["updated"] == 0
+    assert c.get("/api/messaging/webhook/1.not-the-secret").status_code in (404, 405)
+    assert c.post("/api/messaging/webhook/1.not-the-secret", json={"id": "ark-1", "status": "DELIVERED"}).status_code == 404
+    assert c.post(cfg["webhook_path"], json={"id": "ark-1", "status": "DELIVERED"}).get_json()["updated"] == 1
+    assert c.post(cfg["webhook_path"], json={"id": "ark-1", "status": "sent"}).get_json()["updated"] == 0  # a late "sent" never undoes "delivered"
+
+
+def test_no_whatsapp_anywhere(admin, school):
+    cfg = _configure(admin, "arkesel")
+    assert "whatsapp" not in json.dumps(cfg).lower() and "msg_wa" not in json.dumps(cfg)
+    assert "whatsapp" not in json.dumps(admin.get("/api/messaging/status").j).lower()
+    assert admin.post("/api/messaging/results/queue", {"exam_id": 1, "class_id": school["class"]["A"], "channels": ["whatsapp"], "items": []}).status_code != 500
 
 
 def test_sms_delivery_report_webhook(admin, school, monkeypatch, app):
@@ -190,7 +173,7 @@ def test_sms_delivery_report_webhook(admin, school, monkeypatch, app):
 def test_secrets_never_returned_and_permissions(admin, school, app):
     cfg = _configure(admin, "arkesel")
     blob = json.dumps(cfg)
-    assert "key-123456789" not in blob and "EAAGtoken123456" not in blob and "appsecret123" not in blob
+    assert "key-123456789" not in blob
     # teachers (no messaging permission) are refused by the server
     t = school["tA"]
     for method, url in (("get", "/api/messaging/settings"), ("get", "/api/messaging/messages"), ("post", "/api/messaging/process")):

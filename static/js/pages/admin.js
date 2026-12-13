@@ -13,7 +13,6 @@ const TABS = [
   { id: "audit", label: "Audit log", icon: "shield", perm: ["audit.view"], fn: () => auditTab },
   { id: "backups", label: "Backups", icon: "database", perm: ["backups.manage"], fn: () => backupsTab },
   { id: "health", label: "System health", icon: "shield", perm: ["backups.manage"], fn: () => healthTab },
-  { id: "appearance", label: "Appearance & themes", icon: "palette", perm: null, fn: () => async (ctx, root) => (await import("./appearance.js")).draw(ctx, root) },
 ];
 
 export async function render(ctx, view, params) {
