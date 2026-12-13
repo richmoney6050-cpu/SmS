@@ -19,6 +19,8 @@ PERMISSIONS = [
     ("exams.publish", "Publish examination results", "Examinations"),
     ("messaging.send", "Send results and messages to parents by SMS and WhatsApp", "Parent communication"),
     ("messaging.manage", "Configure SMS and WhatsApp providers and message templates", "Parent communication"),
+    ("timetable.manage", "Create and edit the class timetable", "Timetable and calendar"),
+    ("calendar.manage", "Create and edit school calendar events", "Timetable and calendar"),
     ("marks.edit_any", "Edit any marks and reopen submitted marks", "Examinations"),
     ("reports.student", "Generate student reports", "Reports"),
     ("reports.class", "Generate class reports", "Reports"),
