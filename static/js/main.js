@@ -79,6 +79,7 @@ async function afterSignIn() {
   render();
   updateBell();
   if (!state.user.onboarding_done) setTimeout(runTour, 700);
+  else if (!state.user.mfa_enabled && ["users.manage", "roles.manage", "settings.manage", "backups.manage"].some((p) => can(p))) setTimeout(() => toast("Protect this account: turn on two-factor sign-in from your account menu.", "warn", 9000), 1500);
 }
 
 document.addEventListener("sms:tour", () => runTour());

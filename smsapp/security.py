@@ -182,6 +182,7 @@ def public_user(u: dict) -> dict:
         "teacher_id": u["teacher_id"],
         "staff_id": u["staff_id"],
         "must_change_password": bool(u["must_change_password"]),
+        "mfa_enabled": bool(scalar("SELECT totp_enabled FROM users WHERE id=?", (u["id"],))),
         "scope_all": u["class_ids"] is None,
     }
 
