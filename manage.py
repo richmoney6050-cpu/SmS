@@ -7,6 +7,7 @@
     python manage.py purge-demo                remove all demonstration data
     python manage.py backup                    back up every school now
     python manage.py restore FILE [--school ID]  restore one school's backup (stop the app first)
+    python manage.py diagnose                  check the PostgreSQL connection and local databases, step by step
     python manage.py full-backup [--to DIR]    ONE zip with every school, account, record and upload (verified)
     python manage.py verify-backup FILE        prove a full backup is restorable, without touching live data
     python manage.py restore-full FILE [--force] [--yes]   restore a full backup (empty server, or --force to replace)
@@ -115,6 +116,19 @@ def cmd_restore(app, a):
     print(f"Restored. (The previous database was saved first as {safety.name}.)")
 
 
+def cmd_diagnose(app, _a):
+    from smsapp import diagnose
+
+    r = diagnose.run(app)
+    icon = {"ok": "[ OK ]", "warn": "[WARN]", "fail": "[FAIL]"}
+    for s in r["steps"]:
+        print(f"{icon[s['status']]} {s['name']}: {s['detail']}" + (f"  ({s['ms']} ms)" if s["ms"] is not None else ""))
+        if s["hint"] and s["status"] != "ok":
+            print(f"        -> {s['hint']}")
+    print("Overall:", r["overall"].upper())
+    raise SystemExit(0 if r["overall"] != "fail" else 1)
+
+
 def cmd_full_backup(app, a):
     from smsapp import sysbackup
 
@@ -194,6 +208,7 @@ def main():
     r.add_argument("file")
     r.add_argument("--school", type=int)
     r.add_argument("--yes", action="store_true")
+    sub.add_parser("diagnose")
     fb = sub.add_parser("full-backup")
     fb.add_argument("--to")
     vb = sub.add_parser("verify-backup")
@@ -208,7 +223,7 @@ def main():
     app = create_app()
     with app.app_context():
         {"init": cmd_init, "create-admin": cmd_create_admin, "seed-demo": cmd_seed_demo, "purge-demo": cmd_purge_demo,
-         "backup": cmd_backup, "full-backup": cmd_full_backup, "verify-backup": cmd_verify_backup, "restore-full": cmd_restore_full, "status": cmd_status, "restore": cmd_restore, "check": cmd_check}[a.cmd](app, a)
+         "backup": cmd_backup, "diagnose": cmd_diagnose, "full-backup": cmd_full_backup, "verify-backup": cmd_verify_backup, "restore-full": cmd_restore_full, "status": cmd_status, "restore": cmd_restore, "check": cmd_check}[a.cmd](app, a)
 
 
 if __name__ == "__main__":

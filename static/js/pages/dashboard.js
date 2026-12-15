@@ -38,6 +38,17 @@ async function overview(ctx, head, body, refreshers) {
     mount(head, pageHead("Central Command Centre", `${new Date(d.date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}${d.is_school_day ? "" : " (not a school day)"}`, [
       h("span", { class: "small muted", id: "updated" }, `Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${d.refresh_seconds ? ` | refreshes every ${d.refresh_seconds}s` : ""}`),
       button("Refresh", { ico: "refresh", sm: true, onClick: () => draw(false) })]));
+    const hl = await get("/api/command/highlights").catch(() => null);
+    const hour = new Date().getHours(), greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+    const q = (label, href, ico, perm) => (!perm || ctx.can(perm) ? h("a", { class: "quick", href }, h("span", { class: "quick-ico" }, icon(ico)), h("span", null, label)) : null);
+    const hero = h("section", { class: "hero" },
+      h("div", { class: "hero-text" }, h("div", { class: "hero-eyebrow" }, ctx.school.name), h("h2", null, `${greet}, ${ctx.user.full_name.split(" ")[0]}`),
+        h("p", null, [s.students ? `${fmtNum(s.students)} students in ${fmtNum(s.classes)} classes` : "No students registered yet", s.attendance_rate !== null && s.attendance_rate !== undefined ? ` | ${s.attendance_rate}% present today` : ""].join(""))),
+      h("div", { class: "hero-actions" }, q("Register student", "#/students", "plus", "students.create"), q("Take attendance", "#/attendance", "calendar"), q("Enter marks", "#/exams", "exam"), q("Send results", "#/messaging", "bell", "messaging.send"), q("Reports", "#/reports", "chart")));
+    const person = (p, tone, metric) => h("li", { class: "person" }, h("span", { class: "avatar sm" }, p.name.split(" ").map((x) => x[0]).slice(0, 2).join("")), h("div", { class: "grow" }, h("a", { href: `#/students/${p.student_id}` }, h("b", null, p.name)), h("div", { class: "tiny muted" }, `${p.class_name}${p.reason ? " | " + p.reason : ""}`)), badge(metric, tone));
+    const spotlight = hl && (hl.top.length || hl.needs_attention.length || hl.low_attendance.length) ? h("div", { class: "grid g2" },
+      card(`Top performers${hl.exam ? ` (${hl.exam})` : ""}`, hl.top.length ? h("ul", { class: "list" }, hl.top.map((p) => person(p, "good", `${p.average}%${p.grade ? " " + p.grade : ""}`))) : empty("No complete results yet", "Appears once every subject for a class is submitted.", "exam")),
+      card("Students needing attention", hl.needs_attention.length || hl.low_attendance.length ? h("ul", { class: "list" }, hl.needs_attention.map((p) => person(p, "bad", `${p.average}%`)), hl.low_attendance.map((p) => person(p, "warn", `${p.rate}% present`))) : empty("Nobody flagged", "No student is below the pass mark or under 75% attendance.", "check"))) : null;
     const stats = h("div", { class: "grid g-stats" },
       stat({ label: "Total students", value: fmtNum(s.students), ico: "users" }),
       stat({ label: "Total teachers", value: fmtNum(s.teachers), ico: "user" }),
@@ -67,7 +78,7 @@ async function overview(ctx, head, body, refreshers) {
     const feed = card("Recent activity", activityFeed(d.activity, { empty: "No teacher activity yet." }), { flush: true, actions: h("a", { class: "btn sm", href: "#/dashboard/activity" }, "Full feed") });
     const ann = await announcementsCard();
     const note = notice("Website logins and saved records show what teachers have done in this system. They do not confirm that a teacher is physically teaching.", "", "info");
-    mount(body, h("div", { class: "stack" }, stats, d.fees ? feesSection(d.fees) : null, h("div", { class: "grid g-main" }, h("div", { class: "stack" }, attChart, trend, perf), h("div", { class: "stack" }, alertList, ann, teacherCard, feed)), note));
+    mount(body, h("div", { class: "stack" }, hero, stats, spotlight, d.fees ? feesSection(d.fees) : null, h("div", { class: "grid g-main" }, h("div", { class: "stack" }, attChart, trend, perf), h("div", { class: "stack" }, alertList, ann, teacherCard, feed)), note));
   };
   await draw(true);
   const secs = ctx.school.refresh_seconds;

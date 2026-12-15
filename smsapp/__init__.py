@@ -117,6 +117,8 @@ def create_app(overrides: dict | None = None) -> Flask:
     @app.errorhandler(ApiError)
     def api_error(e: ApiError):
         payload = {"error": {"message": e.message, "code": e.code, "fields": e.fields}}
+        if getattr(e, "suggestions", None):
+            payload["error"]["suggestions"] = e.suggestions
         return jsonify(payload), e.status
 
     @app.errorhandler(HTTPException)

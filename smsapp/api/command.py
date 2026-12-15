@@ -155,6 +155,46 @@ def _term_rate(ids):
 
 
 # ------------------------------------------------------------------ B. class monitoring
+@bp.get("/highlights")
+@require("command.view")
+def highlights():
+    """Real-data spotlight: best-performing students and students who need attention, from the latest exam with complete results
+    and from this term's attendance. Nothing is estimated; with no data, the lists are empty."""
+    u = current_user()
+    ids = _scope(u)
+    names = {r["id"]: r for r in rows("SELECT s.id, s.full_name, s.admission_no, c.name AS class_name FROM students s JOIN student_class_assignments a ON a.student_id=s.id AND a.is_current=1 JOIN classes c ON c.id=a.class_id WHERE s.status='active'")}
+    top, weak, exam_name = [], [], None
+    for e in reversed(calc.exams_for_term_order()):
+        data = calc.load_exam(e["id"], ids)
+        if not data or not any(x["complete"] for x in data["entries"]):
+            continue
+        exam_name = e["name"]
+        ov = [(k, v) for k, v in calc.student_overview(data).items() if v["all_complete"] and k[1] in names]
+        def item(k, v):
+            n = names[k[1]]
+            return {"student_id": k[1], "name": n["full_name"], "class_name": n["class_name"], "average": v["average"], "grade": v["grade"], "position": v["position"]}
+        ov.sort(key=lambda kv: -(kv[1]["average"] or 0))
+        top = [item(k, v) for k, v in ov[:5]]
+        pass_at = min((b["min_percent"] for b in data["bands"] if b.get("is_pass")), default=None) if data.get("bands") else None
+        threshold = pass_at if pass_at is not None else 50
+        weak = [dict(item(k, v), reason=f"Average {v['average']}% is below the pass mark ({threshold}%)") for k, v in reversed(ov) if (v["average"] or 0) < threshold][:5]
+        break
+    term = row("SELECT start_date, end_date FROM academic_terms WHERE is_current=1")
+    absent = []
+    if term:
+        where, args = "a.attendance_date BETWEEN ? AND ?", [term["start_date"], today().isoformat()]
+        if ids is not None:
+            where += f" AND a.class_id IN ({marks(len(ids))})" if ids else " AND 0=1"
+            args += ids
+        for r in rows(f"SELECT a.student_id, COUNT(*) AS n, SUM(a.status='absent') AS ab FROM attendance_records a WHERE {where} GROUP BY a.student_id HAVING COUNT(*) >= 5", args):
+            rate = round(100 * (r["n"] - r["ab"]) / r["n"], 1)
+            if rate < 75 and r["student_id"] in names:
+                n = names[r["student_id"]]
+                absent.append({"student_id": r["student_id"], "name": n["full_name"], "class_name": n["class_name"], "rate": rate, "absent_days": r["ab"], "reason": f"Absent {r['ab']} of {r['n']} recorded days ({rate}% present)"})
+        absent.sort(key=lambda x: x["rate"])
+    return jsonify({"exam": exam_name, "top": top, "needs_attention": weak, "low_attendance": absent[:5]})
+
+
 @bp.get("/classes")
 @require("command.view")
 def classes_monitor():

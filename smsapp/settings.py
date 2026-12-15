@@ -25,6 +25,11 @@ DEFS = {
     "teacher_inactive_days": ("int", "3", "Teacher inactive after (school days)", "Alerts", "No attendance or marks activity for this long."),
     "decline_threshold": ("float", "5", "Declining performance drop (points)", "Alerts", "Average fell by at least this much since the previous examination."),
     "support_threshold": ("float", "50", "Needs academic support below (%)", "Alerts", "Student average under this value."),
+    "brand_mode": ("str", "auto", "Report colours", "Report cards", "auto = taken from the school badge, manual = the colours below."),
+    "brand_primary": ("str", "", "Primary colour (hex)", "Report cards", "Used when colours are manual, e.g. #1F3A8A."),
+    "brand_secondary": ("str", "", "Secondary colour (hex)", "Report cards", ""),
+    "conduct_traits": ("str", "Punctuality,Attendance,Neatness,Discipline,Respect,Participation,Teamwork,Leadership,Creativity,Communication,Homework completion", "Conduct and skills", "Report cards", "Comma-separated traits teachers rate on the report card."),
+    "conduct_scale": ("str", "Needs improvement,Fair,Good,Very good,Excellent", "Rating scale (1 to 5)", "Report cards", "Five labels, lowest to highest."),
     "compute_positions": ("bool", "1", "Show student positions", "Examinations", "Rank students on examination results."),
     "auto_refresh_seconds": ("int", "60", "Dashboard refresh (seconds)", "Dashboard", "0 turns auto-refresh off."),
 }
@@ -102,6 +107,12 @@ def validate(key, value):
         if not parts or any(not p.isdigit() or not 1 <= int(p) <= 7 for p in parts):
             raise ApiError(422, "School days must be numbers 1-7 separated by commas.", fields={key: "Use numbers 1-7."})
         value = ",".join(sorted(set(parts)))
+    if key in ("brand_primary", "brand_secondary") and value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ApiError(422, f"{label} must be a colour like #1F3A8A.", fields={key: "Use #RRGGBB."})
+    if key == "brand_mode" and value not in ("auto", "manual"):
+        raise ApiError(422, "Report colours must be auto or manual.", fields={key: "Invalid."})
+    if key == "conduct_scale" and len([x for x in value.split(",") if x.strip()]) != 5:
+        raise ApiError(422, "Give exactly five rating labels separated by commas.", fields={key: "Five labels needed."})
     if key == "school_name" and not value:
         raise ApiError(422, "School name is required.", fields={key: "Required."})
     return value

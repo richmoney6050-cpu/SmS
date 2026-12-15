@@ -1,6 +1,13 @@
 /* Design system. One fixed palette (Midnight Navy, Electric Indigo, Fresh Teal, Golden Amber, Coral) with a light and a dark mode.
    Every colour is a token; <html data-theme="light|dark"> picks the set. Component rules only use tokens. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/inter-400.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/inter-500.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/inter-600.woff") format("woff"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/inter-700.woff") format("woff"); }
+@font-face { font-family: "Inter Display"; font-style: normal; font-weight: 600; font-display: swap; src: url("/fonts/inter-display-600.woff") format("woff"); }
+@font-face { font-family: "Inter Display"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/inter-display-700.woff") format("woff"); }
 :root, :root[data-theme="light"] {
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; --font-display: "Inter Display", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
   --navy-950: #101828; --indigo: #635BFF; --indigo-deep: #4338CA; --teal-brand: #19C6B4; --amber-brand: #FFB547; --coral-brand: #F16B86;
   --bg: #F4F6FB; --surface: #FFFFFF; --surface-2: #F9FAFD; --surface-3: #EEF1F8;
@@ -137,3 +144,59 @@ body.print-receipt .modal-b { padding: 0 !important; overflow: visible !importan
 .progress { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; } .progress > i { display: block; height: 100%; background: var(--grad); border-radius: inherit; }
 .g-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } @media (max-width: 980px) { .g-halves { grid-template-columns: minmax(0, 1fr); } }
 .g-stats .stat .value { font-size: clamp(1.25rem, 1.9vw, 1.7rem); white-space: nowrap; }
+
+/* ---- Upgrade 1: hero, quick actions, collapsible sidebar, motion ---- */
+h1, h2, h3, .brand-name, .page-head h1 { font-family: var(--font-display, var(--font)); letter-spacing: -.01em; }
+.stat, .num, td, .kpi { font-variant-numeric: tabular-nums; }
+.hero { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: space-between; padding: 22px 24px; border-radius: 16px; background: var(--grad-hero, linear-gradient(135deg,#4338CA,#635BFF)); color: #fff; box-shadow: 0 10px 30px rgba(67,56,202,.22); }
+.hero h2 { margin: 2px 0 4px; font-size: 1.6rem; color: #fff; }
+.hero p { margin: 0; opacity: .88; }
+.hero-eyebrow { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; opacity: .8; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px; background: rgba(255,255,255,.16); color: #fff; text-decoration: none; font-weight: 600; font-size: .88rem; transition: transform .15s, background .15s; min-height: 40px; }
+.quick:hover { background: rgba(255,255,255,.28); transform: translateY(-1px); }
+.quick svg { width: 18px; height: 18px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.person { display: flex; align-items: center; gap: 10px; }
+.person .grow { min-width: 0; }
+.person a { color: inherit; text-decoration: none; }
+.avatar.sm { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2, #E4E7EC); font-weight: 700; font-size: .75rem; flex: none; }
+.collapse-btn { display: flex; align-items: center; gap: 10px; margin: 6px 12px; padding: 9px 12px; border: 0; background: transparent; color: inherit; border-radius: 10px; cursor: pointer; opacity: .75; font: inherit; }
+.collapse-btn:hover { opacity: 1; background: rgba(127,127,127,.14); }
+@media (min-width: 901px) {
+  .app { transition: grid-template-columns .2s ease; }
+  .app.collapsed { grid-template-columns: 76px minmax(0, 1fr); }
+  .app.collapsed .nl, .app.collapsed .brand > div:last-child, .app.collapsed .nav-label, .app.collapsed .sidebar-foot { display: none; }
+  .app.collapsed .nav a, .app.collapsed .collapse-btn { justify-content: center; }
+}
+@media (max-width: 900px) { .collapse-btn { display: none; } .hero { padding: 18px; } .hero h2 { font-size: 1.3rem; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.content > * { animation: page-in .24s ease both; }
+.card { transition: box-shadow .18s, transform .18s; }
+.card:hover { box-shadow: 0 8px 24px rgba(16,24,40,.08); }
+@media (prefers-reduced-motion: reduce) { .content > *, .app, .quick, .card { animation: none !important; transition: none !important; } }
+
+/* ---- Timetable system ---- */
+:root { --lesson-l: 90%; --lesson-ink: #1D2939; }
+:root[data-theme="dark"] { --lesson-l: 24%; --lesson-ink: #F4F6FB; }
+.tt-table th, .tt-table td { min-width: 118px; vertical-align: top; }
+.tt-table .lesson { padding: 6px 8px; border-radius: 8px; color: var(--lesson-ink); border-left: 3px solid rgba(99,91,255,.7); line-height: 1.3; }
+.tt-break { text-align: center; color: var(--muted, #667085); font-size: .8rem; background: var(--surface-3, #EEF1F8); }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 999px; color: var(--lesson-ink); font-size: .8rem; }
+.xcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.xcal-h { font-size: .72rem; text-transform: uppercase; color: var(--muted, #667085); text-align: center; }
+.xcal-c { min-height: 78px; padding: 4px; border: 1px solid var(--border, #E4E7EC); border-radius: 8px; overflow: hidden; }
+.xcal-c.off { border: 0; }
+.xcal-d { font-size: .75rem; font-weight: 600; opacity: .7; }
+.xcal-e { font-size: .68rem; padding: 2px 4px; border-radius: 4px; margin-top: 2px; color: var(--lesson-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar { display: grid; grid-template-columns: minmax(70px, 130px) 1fr auto; gap: 8px; align-items: center; font-size: .85rem; }
+.hbar-t { height: 10px; border-radius: 6px; background: var(--surface-3, #EEF1F8); overflow: hidden; }
+.hbar-f { display: block; height: 100%; background: #635BFF; border-radius: 6px; }
+@media (max-width: 700px) { .xcal-c { min-height: 56px; } .xcal-e { font-size: .6rem; } .tt-table th, .tt-table td { min-width: 96px; } }
+@media print {
+  .sidebar, .topbar, .tabs, .toolbar, .card-h button, .scrim, .toast-wrap { display: none !important; }
+  .app { display: block; } body { background: #fff; color: #000; }
+  .tt-table .lesson, .chip, .xcal-e { background: #fff !important; border: 1px solid #999; color: #000; }
+  .card { box-shadow: none; border: 0; }
+}
+.tt-table { width: 100%; }

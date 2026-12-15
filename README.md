@@ -183,3 +183,12 @@ All data lives in `SMS_DATA_DIR`, which must be on a persistent volume (see DEPL
 `python manage.py status|full-backup|verify-backup|restore-full` and Administration > Backups provide verified
 whole-system backups and one-step restore on an empty server. `tests/test_data_safety.py` simulates repeated
 redeploys, a wiped server, corrupted/tampered backups and multi-school restores.
+
+## Timetable system
+
+Tabs under Timetable & Calendar: class timetable (versioned sets: draft, published, archived), teacher timetable and workload, exam timetable (school-wide, class, subject, invigilator, venue, calendar), auto-generate, analytics, setup (periods, rooms, teacher availability, lessons per week) and the school calendar.
+Rules live in `smsapp/scheduler.py`. The generator is a rule-based constraint solver (depth-first search with a node budget), not an AI model: it never places a teacher or class twice, honours unavailability and lessons per week, and explains why when a timetable is impossible. A timetable with conflicts cannot be published. Permissions: `timetable.manage`, `timetable.publish`, `timetable.exams`.
+
+## Report cards
+
+Workflow: teachers submit marks, the system validates, drafts are generated, remarks/conduct/promotion are added, the Headmaster approves (`reports.approve`), then final PDFs are available. Previews are watermarked. Approved versions are frozen in `report_card_versions`; if marks change afterwards the report is marked "revised" and needs a new version. Colours come from the school badge (Pillow) or a manual choice, always contrast-checked. QR codes link to `#/verify-report/<code>`, a public page that confirms authenticity without showing marks. Class arm is part of the class name (there is no separate arm field).

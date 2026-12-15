@@ -159,6 +159,16 @@ def postgres_sync():
     return jsonify({"ok": True, **r})
 
 
+@bp.get("/diagnostics")
+@require("backups.manage")
+def diagnostics():
+    """Platform owner only: step-by-step checks of the PostgreSQL connection and the local databases (never shows the password)."""
+    from .. import diagnose
+
+    _owner_only()
+    return jsonify(diagnose.run(current_app._get_current_object()))
+
+
 @bp.get("/health")
 @require("backups.manage")
 def health():

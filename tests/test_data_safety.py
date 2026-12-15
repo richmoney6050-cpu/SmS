@@ -207,3 +207,12 @@ def test_assignment_autolinks_subject_and_replace(admin, school):
         assert r2.status_code == 409 and r2.j["error"]["code"] == "class_teacher_exists"
         r3 = admin.post("/api/assignments", {"teacher_id": teachers[-1]["id"], "class_id": cid, "is_class_teacher": True, "replace": True})
         assert r3.status_code == 201
+
+
+def test_dashboard_highlights_use_real_data(admin, school):
+    r = admin.get("/api/command/highlights")
+    assert r.status_code == 200
+    j = r.j
+    assert set(j) == {"exam", "top", "needs_attention", "low_attendance"}
+    for k in ("top", "needs_attention", "low_attendance"):
+        assert isinstance(j[k], list) and len(j[k]) <= 5

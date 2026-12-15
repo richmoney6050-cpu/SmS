@@ -51,6 +51,7 @@ const ROUTES = {
   fees: { label: "Fees & Dues Management", icon: "wallet", load: () => import("./pages/fees.js"), perm: () => can("fees.view") },
   messaging: { label: "Parent Messaging", icon: "send", load: () => import("./pages/messaging.js"), perm: () => can("messaging.send") || can("messaging.manage") },
   announcements: { label: "Announcements", icon: "bell", load: () => import("./pages/announcements.js"), perm: () => true },
+  reportcards: { label: "Report Cards", icon: "file", load: () => import("./pages/reportcards.js"), perm: () => can("reports.student") },
   timetable: { label: "Timetable & Calendar", icon: "clock", load: () => import("./pages/timetable.js"), perm: () => true },
   help: { label: "Help & Support", icon: "info", load: () => import("./pages/help.js"), perm: () => true, hidden: true },
   admin: { label: "Administration", icon: "settings", load: () => import("./pages/admin.js"), perm: () => canAny("users.manage", "roles.manage", "assignments.manage", "setup.manage", "grading.manage", "settings.manage", "audit.view", "backups.manage"), hidden: true },
@@ -64,10 +65,23 @@ async function boot() {
   try {
     const me = await get("/api/auth/me");
     setCsrf(me.csrf); state.school = me.school; state.needsSetup = !!me.needs_setup; state.registrationOpen = me.registration_open !== false; setTimezone(me.school.timezone);
+    const vm = /^#\/verify-report\/([\w.]+)/.exec(location.hash);
+    if (vm) return showReportVerify(vm[1]);
     if (me.user) { state.user = me.user; await afterSignIn(); } else showAuth();
   } catch (e) {
     mount(root, h("div", { class: "empty", style: { marginTop: "20vh" } }, h("h3", null, "Cannot reach the server"), h("p", null, e.message), button("Try again", { kind: "primary", onClick: () => location.reload() })));
   }
+}
+
+async function showReportVerify(code) {
+  let r = null, err = null;
+  try { r = await get("/api/verify-report/" + encodeURIComponent(code)); } catch (e) { err = e.message; }
+  mount(root, h("div", { class: "verify" }, h("div", { class: "card", style: { maxWidth: "460px", margin: "12vh auto", padding: "24px" } },
+    h("h2", null, "Report verification"),
+    err ? h("p", { class: "muted" }, "No report matches this code. Check that it was copied correctly.") :
+      [h("p", null, r.valid ? "This report is genuine and approved." : `This report exists but is not currently valid (status: ${r.status.replace("_", " ")}).`),
+        h("dl", { class: "kv" }, ...[["School", r.school], ["Student", r.student], ["Class", r.class || "-"], ["Term", `${r.term}, ${r.year}`], ["Reference", r.reference], ["Version", r.version], ["Approved", r.approved_at ? r.approved_at.slice(0, 10) : "-"]].flatMap(([k, v]) => [h("dt", { class: "small muted" }, k), h("dd", { style: { margin: "0 0 8px" } }, String(v))])),
+        h("p", { class: "tiny muted" }, "Marks are not shown here. Ask the school for the official copy.")])));
 }
 
 async function afterSignIn() {
@@ -374,7 +388,7 @@ async function updateBell() {
 }
 
 function navItems() {
-  return ["dashboard", "students", "attendance", "exams", "reports", "fees", "messaging", "timetable", "announcements"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
+  return ["dashboard", "students", "attendance", "exams", "reports", "reportcards", "fees", "messaging", "timetable", "announcements"].filter((k) => ROUTES[k].perm()).map((k) => ({ key: k, ...ROUTES[k], label: k === "dashboard" ? dashboardLabel() : ROUTES[k].label }));
 }
 
 function userMenu() {
@@ -454,11 +468,12 @@ function shell() {
   const current = parseHash().name;
   const sidebar = h("aside", { class: "sidebar", "aria-label": "Main navigation" },
     h("div", { class: "brand" }, h("div", { class: "brand-mark" }, state.school.has_logo ? h("img", { src: "/api/auth/school-logo", alt: "" }) : initials(state.school.name)), h("div", null, h("div", { class: "brand-name" }, state.school.name), h("div", { class: "brand-sub" }, "School Management"))),
-    h("nav", { class: "nav" }, h("div", { class: "nav-label" }, "Modules"), items.map((i) => h("a", { href: "#/" + i.key, "aria-current": i.key === current ? "page" : null }, icon(i.icon), i.label))),
+    h("nav", { class: "nav" }, h("div", { class: "nav-label" }, "Modules"), items.map((i) => h("a", { href: "#/" + i.key, title: i.label, "aria-current": i.key === current ? "page" : null }, icon(i.icon), h("span", { class: "nl" }, i.label)))),
+    h("button", { class: "collapse-btn", type: "button", "aria-label": "Collapse sidebar", title: "Collapse / expand sidebar", onclick: () => { const c = !document.querySelector(".app").classList.contains("collapsed"); document.querySelector(".app").classList.toggle("collapsed", c); try { localStorage.setItem("sms-nav-collapsed", c ? "1" : "0"); } catch { /* optional */ } } }, icon("menu"), h("span", { class: "nl" }, "Collapse")),
     h("div", { class: "sidebar-foot" }, state.school.motto || "Signed in securely"));
   const titleFor = ROUTES[current] ? (current === "dashboard" ? dashboardLabel() : ROUTES[current].label) : "Not found";
   const bell = can("command.view") ? h("a", { id: "bell", class: "icon-btn", href: "#/dashboard/alerts", "aria-label": "Alerts", title: "Alerts" }, icon("bell"), state.alerts ? h("span", { class: "dot" }, state.alerts) : null) : null;
-  const app = h("div", { class: "app" + (state.navOpen ? " nav-open" : "") }, sidebar, h("div", { class: "scrim", onclick: () => { app.classList.remove("nav-open"); state.navOpen = false; } }),
+  const app = h("div", { class: "app" + (state.navOpen ? " nav-open" : "") + (((() => { try { return localStorage.getItem("sms-nav-collapsed"); } catch { return null; } })() === "1") ? " collapsed" : "") }, sidebar, h("div", { class: "scrim", onclick: () => { app.classList.remove("nav-open"); state.navOpen = false; } }),
     h("div", { class: "main" },
       h("header", { class: "topbar" },
         h("button", { class: "icon-btn menu-btn", "aria-label": "Open menu", onclick: () => { app.classList.toggle("nav-open"); state.navOpen = app.classList.contains("nav-open"); } }, icon("menu")),

@@ -54,6 +54,7 @@ export async function request(method, url, { body, params, form, signal } = {}) 
     if (!res.ok) {
       const e = data.error || {};
       const err = new ApiError(res.status, e.message || "Something went wrong.", e.code, e.fields);
+      err.suggestions = e.suggestions || null;
       if (res.status === 401 && url !== "/api/auth/login" && url !== "/api/auth/me") events.dispatchEvent(new CustomEvent("auth", { detail: err }));
       if (err.code === "password_change_required") events.dispatchEvent(new CustomEvent("password", { detail: err }));
       if (err.code === "csrf") events.dispatchEvent(new CustomEvent("csrf", { detail: err }));
@@ -68,6 +69,7 @@ export async function request(method, url, { body, params, form, signal } = {}) 
 export const get = (url, params, opts) => request("GET", url, { params, ...opts });
 export const post = (url, body) => request("POST", url, { body: body ?? {} });
 export const put = (url, body) => request("PUT", url, { body: body ?? {} });
+export const patch = (url, body) => request("PATCH", url, { body: body ?? {} });
 export const del = (url, body) => request("DELETE", url, { body: body ?? {} });
 export const upload = (url, form, method = "POST") => request(method, url, { form });
 

@@ -19,7 +19,10 @@ PERMISSIONS = [
     ("exams.publish", "Publish examination results", "Examinations"),
     ("messaging.send", "Send results and messages to parents by SMS", "Parent communication"),
     ("messaging.manage", "Configure the SMS provider and message templates", "Parent communication"),
+    ("reports.approve", "Approve and publish report cards", "Reports"),
     ("timetable.manage", "Create and edit the class timetable", "Timetable and calendar"),
+    ("timetable.publish", "Publish, unpublish and archive timetables and exam schedules", "Timetable and calendar"),
+    ("timetable.exams", "Create and edit the examination timetable", "Timetable and calendar"),
     ("calendar.manage", "Create and edit school calendar events", "Timetable and calendar"),
     ("marks.edit_any", "Edit any marks and reopen submitted marks", "Examinations"),
     ("reports.student", "Generate student reports", "Reports"),
@@ -49,7 +52,7 @@ SYSTEM_ROLES = {
         "description": "Monitors every class and teacher from the Central Command Centre.",
         "perms": [
             "school.view_all", "command.view", "students.view", "attendance.view", "exams.view",
-            "exams.manage", "exams.publish", "messaging.send", "reports.student", "reports.class", "reports.school",
+            "exams.manage", "exams.publish", "timetable.manage", "timetable.publish", "timetable.exams", "reports.approve", "messaging.send", "reports.student", "reports.class", "reports.school",
         ],
     },
     "teacher": {
